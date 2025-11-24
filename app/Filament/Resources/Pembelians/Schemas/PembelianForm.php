@@ -11,10 +11,13 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Support\RawJs;
-use Filament\Tables\Table;
+
+use function Symfony\Component\Clock\now;
 
 class PembelianForm
 {
@@ -36,6 +39,7 @@ class PembelianForm
                             ->searchable()
                             ->preload()
                             ->required()
+                            ->live()
                             ->validationMessages([
                                 'required' => 'Supplier wajib dipilih'
                             ])
@@ -70,7 +74,8 @@ class PembelianForm
                             ->required()
                             ->date()
                             ->locale('id')
-                            ->maxDate(now())
+                            ->maxDate(today())
+                            ->live(true)
                             ->validationMessages([
                                 'required' => 'Tanggal pembelian wajib di isi',
                                 'date' => 'Format tanggal tidak sesuai'
@@ -88,6 +93,7 @@ class PembelianForm
                                     ->hiddenLabel()
                                     ->table([
                                         TableColumn::make('Nama Barang'),
+                                        TableColumn::make('Tanggal Expired')->width(155),
                                         TableColumn::make('Jumlah')->width(100),
                                         TableColumn::make('Harga')->width(180),
                                         TableColumn::make('Subtotal')->width(180),
@@ -107,11 +113,19 @@ class PembelianForm
                                                 'required' => 'Nama barang wajib di pilih'
                                             ]),
 
+                                        DatePicker::make('exp_date')
+                                            ->required()
+                                            ->minDate(today()),
+
                                         TextInput::make('jumlah')
                                             ->label('Jumlah')
                                             ->numeric()
+                                            ->live(onBlur:true)
                                             ->required()
                                             ->minValue(1)
+                                            ->afterStateUpdated(fn ($state, Set $set, Get $get) => 
+                                                static::calculateSubtotal($set, $get)
+                                            )                                           
                                             ->validationMessages([
                                                 'numeric' => 'Jumlah harus berupa angka',
                                                 'required' => 'Jumlah wajib di isi',
@@ -125,7 +139,10 @@ class PembelianForm
                                             ->minValue(1)
                                             ->mask(RawJs::make('$money($input)'))
                                             ->stripCharacters(',')
-                                            ->numeric()
+                                            ->live(true)
+                                            ->afterStateUpdated(fn ($state, Set $set, Get $get) => 
+                                                static::calculateSubtotal($set, $get)
+                                            )                                           
                                             ->validationMessages([
                                                 'numeric' => 'Harga harus berupa angka',
                                                 'required' => 'Harga wajib di isi',
@@ -135,14 +152,18 @@ class PembelianForm
                                         TextInput::make('subtotal_detail')
                                             ->label('Subtotal')
                                             ->prefix('Rp')
-                                            ->dehydrated(false)
                                             ->mask(RawJs::make('$money($input)'))
                                             ->stripCharacters(',')
-                                            ->numeric(),
+                                            ->dehydrated(false)
+                                            ->readOnly(),
                                     ])
-                                    ->reorderable(false),
+                                    ->reorderable(false)
+                                    ->afterStateUpdated(function (Get $get, Set $set) {
+                                        static::calculateTotalAkhir($set, $get);
+                                    }),                                    
                             ])
-                            ->columnSpan(3),
+                            ->columnSpan(3)
+                            ->disabled(fn (Get $get): bool => empty($get('supplier_id')) || empty($get('tgl_pembelian'))),
 
                         Section::make('Detail Harga')
                             ->icon(Heroicon::OutlinedCurrencyDollar)
@@ -151,25 +172,88 @@ class PembelianForm
                                     ->prefix('Rp')
                                     ->mask(RawJs::make('$money($input)'))
                                     ->stripCharacters(',')
-                                    ->numeric(),
+                                    ->numeric()
+                                    ->default(0)
+                                    ->readOnly(),
+
                                 TextInput::make('diskon')
                                     ->prefix('Rp')
                                     ->mask(RawJs::make('$money($input)'))
                                     ->stripCharacters(',')
-                                    ->numeric(),
+                                    ->default(0)
+                                    ->live(onBlur:true)
+                                    ->afterStateUpdated(fn ($state, Set $set, Get $get) => 
+                                        static::calculateTotalAkhir($set, $get)
+                                    ),
+
                                 TextInput::make('ppn')
-                                    ->suffix('%'),
+                                    ->suffix('%')
+                                    ->default(0)
+                                    ->minValue(0)
+                                    ->maxValue(100)
+                                    ->live(true)
+                                    ->afterStateUpdated(fn ($state, Set $set, Get $get) => 
+                                        static::calculateTotalAkhir($set, $get)
+                                    ),
+
                                 TextInput::make('total_akhir')
                                     ->prefix('Rp')
                                     ->mask(RawJs::make('$money($input)'))
                                     ->stripCharacters(',')
-                                    ->numeric(),
+                                    ->numeric()
+                                    ->default(0)
+                                    ->readOnly()
+                                    ->extraInputAttributes(['style' => 'font-weight: bold;']),
                             ])
-                            ->columnSpan(1),
+                            ->columnSpan(1)
+                            ->disabled(fn (Get $get): bool => empty($get('supplier_id')) || empty($get('tgl_pembelian'))),
                     ]),
                     
 
                 
             ]);
+            
     }
+
+    protected static function calculateSubtotal(Set $set, Get $get): void
+    {
+        $jumlah = (float) ($get('jumlah') ?? 0);
+        
+        $hargaString = $get('harga') ?? '0';
+        $harga = (float) str_replace(',', '', $hargaString);
+        
+        $subtotal = $jumlah * $harga;
+        
+        $set('subtotal_detail', $subtotal);
+        
+        static::calculateTotalAkhir($set, $get);
+    }
+
+    protected static function calculateTotalAkhir(Set $set, Get $get): void
+    {
+        $details = $get('detail_barang') ?? [];
+        $subtotalFromDetails = 0;
+
+        foreach ($details as $detail) {
+            $jumlah = (float) ($detail['jumlah'] ?? 0);
+            $hargaString = $detail['harga'] ?? '0';
+            $harga = (float) str_replace(',', '', $hargaString);
+            $subtotalFromDetails += $jumlah * $harga;
+        }
+
+        $set('subtotal', $subtotalFromDetails);
+
+        $diskonString = $get('diskon') ?? '0';
+        $diskon = (float) str_replace(',', '', $diskonString);
+        $ppnPercent = (float) ($get('ppn') ?? 0);
+
+        $subtotalMinusDiskon = $subtotalFromDetails - $diskon;
+        $ppnAmount = $subtotalMinusDiskon * ($ppnPercent / 100);
+        $totalAkhir = $subtotalMinusDiskon + $ppnAmount;
+
+        $totalAkhir = max(0, $totalAkhir);
+
+        $set('total_akhir', $totalAkhir);
+    }
+
 }

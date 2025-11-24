@@ -48,6 +48,9 @@
             text-align: center; 
             vertical-align: middle;
         }
+        .text-left { 
+            text-align: left; 
+        }
         .footer {
             margin-top: 5px;
             text-align: right;
@@ -60,52 +63,106 @@
             color: #666;
             font-style: italic;
         }
+        .status-lunas {
+            color: green;
+            font-weight: bold;
+        }
+        .status-hutang {
+            color: orange;
+            font-weight: bold;
+        }
     </style>
 </head>
 <body>
     <div class="header">
         <h1>LAPORAN PENJUALAN PER NOTA</h1>
         <p>Periode: {{ $periode }}</p>
+        @if(isset($statusPembayaran))
+        <p>Status Pembayaran: {{ $statusPembayaran }}</p>
+        @endif
     </div>
 
     @if($records->count() > 0)
+        @php
+            // Hitung HPP total menggunakan query SQL
+            $totalModal = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
+                ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+                ->whereIn('pd.penjualan_id', $records->pluck('id'))
+                ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
+                ->value('total_hpp') ?? 0;
+
+            // Hitung total tunai dan hutang
+            $totalTunai = $records->where('status_pembayaran', 'lunas')->sum('grand_total');
+            $totalHutang = $records->where('status_pembayaran', 'hutang')->sum('grand_total');
+            $totalPenjualan = $records->sum('grand_total');
+            $totalLaba = $totalPenjualan - $totalModal;
+
+            // Hitung HPP per nota
+            $hppPerNota = [];
+            foreach($records as $record) {
+                $hpp = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
+                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+                    ->where('pd.penjualan_id', $record->id)
+                    ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
+                    ->value('total_hpp') ?? 0;
+                
+                $hppPerNota[$record->id] = $hpp;
+            }
+        @endphp
+
         <table class="table">
             <thead>
                 <tr>
                     <th width="30" class="text-center">No.</th>
                     <th width="90" class="text-center">Nomor Nota</th>
                     <th class="text-center">Anggota</th>
+                    <th width="80" class="text-center">Status Bayar</th>
                     <th class="text-center">Total</th>
                     <th class="text-center">Diskon</th>
-                    <th class="text-center">PPN</th>
                     <th class="text-center">Grand Total</th>
+                    <th class="text-center">Modal (HPP)</th>
+                    <th class="text-center">Laba Bersih</th>
                     <th width="55" class="text-center">Tanggal</th>
-                    <th class="text-center">Kasir</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($records as $index => $record)
+                @php
+                    $modal = $hppPerNota[$record->id] ?? 0;
+                    $labaBersih = $record->grand_total - $modal;
+                @endphp
                 <tr>
                     <td class="text-center">{{ $index + 1 }}</td>
                     <td class="text-center">{{ $record->nomor_nota }}</td>
                     <td class="text-left">{{ $record->anggota->nama ?? '-' }}</td>
+                    <td class="text-center status-{{ $record->status_pembayaran }}">
+                        {{ $record->status_pembayaran === 'lunas' ? 'LUNAS' : 'HUTANG' }}
+                    </td>
                     <td class="text-right">Rp {{ number_format($record->total, 0, ',', '.') }}</td>
                     <td class="text-right">Rp {{ number_format($record->diskon, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ $record->ppn }}</td>
                     <td class="text-right">Rp {{ number_format($record->grand_total, 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($modal, 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($labaBersih, 0, ',', '.') }}</td>
                     <td class="text-center">{{ \Carbon\Carbon::parse($record->tanggal)->locale('id')->translatedFormat('j M Y') }}</td>
-                    <td class="text-left">{{ $record->user->name ?? '-' }}</td>
                 </tr>
                 @endforeach
             </tbody>
             <tfoot>
                 <tr style="background-color: #e9ecef; font-weight: bold;">
-                    <td colspan="3" class="text-center">TOTAL</td>
+                    <td colspan="4" class="text-center">TOTAL KESELURUHAN</td>
                     <td class="text-right">Rp {{ number_format($records->sum('total'), 0, ',', '.') }}</td>
                     <td class="text-right">Rp {{ number_format($records->sum('diskon'), 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($totalPenjualan, 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($totalModal, 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($totalLaba, 0, ',', '.') }}</td>
                     <td></td>
-                    <td class="text-right">Rp {{ number_format($records->sum('grand_total'), 0, ',', '.') }}</td>
-                    <td colspan="2"></td>
+                </tr>
+                <tr style="background-color: #f8f9fa; font-weight: bold;">
+                    <td colspan="4" class="text-center">TOTAL BERDASARKAN STATUS</td>
+                    <td colspan="2" class="text-center">Tunai</td>
+                    <td class="text-right">Rp {{ number_format($totalTunai, 0, ',', '.') }}</td>
+                    <td colspan="2" class="text-center">Hutang</td>
+                    <td class="text-right">Rp {{ number_format($totalHutang, 0, ',', '.') }}</td>
                 </tr>
             </tfoot>
         </table>

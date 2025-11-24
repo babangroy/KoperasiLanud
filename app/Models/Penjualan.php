@@ -14,6 +14,8 @@ class Penjualan extends Model
         'nomor_nota',
         'anggota_id',
         'tanggal',
+        'metode_pembayaran',
+        'status_pembayaran',        
         'total',
         'diskon',
         'ppn',

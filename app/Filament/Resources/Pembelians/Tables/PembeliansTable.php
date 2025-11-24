@@ -15,48 +15,51 @@ class PembeliansTable
     {
         return $table
             ->columns([
+                TextColumn::make('#')
+                    ->rowIndex()
+                    ->width(70),
+                    
                 TextColumn::make('kode')
+                    ->label('Kode Pembelian')
                     ->searchable(),
+
                 TextColumn::make('no_faktur')
-                    ->searchable(),
-                TextColumn::make('supplier_id')
-                    ->numeric()
+                    ->label('No. Faktur'),
+
+                TextColumn::make('supplier.nama')
+                    ->label('Supplier')
                     ->sortable(),
+
                 TextColumn::make('tgl_pembelian')
-                    ->date()
+                    ->label('Tanggal Pembelian')
+                    ->date('d M Y')
                     ->sortable(),
+
                 TextColumn::make('subtotal')
-                    ->numeric()
+                    ->label('Subtotal')
+                    ->money('IDR')
                     ->sortable(),
+
                 TextColumn::make('diskon')
-                    ->numeric()
-                    ->sortable(),
+                    ->label('Diskon')
+                    ->money('IDR'),
+
                 TextColumn::make('ppn')
+                    ->label('PPN')
                     ->numeric()
-                    ->sortable(),
+                    ->suffix('%'),
+
                 TextColumn::make('total_akhir')
-                    ->numeric()
-                    ->sortable(),
-                TextColumn::make('created_at')
-                    ->dateTime()
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('updated_at')
-                    ->dateTime()
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->label('Total Akhir')
+                    ->money('IDR'),
             ])
             ->filters([
                 //
             ])
             ->recordActions([
-                ViewAction::make(),
-                EditAction::make(),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
+                ViewAction::make()
+                    ->iconButton()
+                    ->tooltip('Lihat detail'),
             ]);
     }
 }

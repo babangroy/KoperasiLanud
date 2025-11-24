@@ -10,7 +10,7 @@ class PembelianDetail extends Model
     use HasFactory;
 
     protected $fillable = [
-        'pembelian_id', 'barang_id', 'jumlah', 'harga', 'subtotal', 'diskon', 'ppn', 'total_akhir'
+        'pembelian_id', 'barang_id','exp_date', 'jumlah', 'harga', 'subtotal', 'diskon', 'ppn', 'total_akhir'
     ];
 
     public function pembelian()

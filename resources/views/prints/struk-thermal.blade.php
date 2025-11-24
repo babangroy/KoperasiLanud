@@ -37,6 +37,13 @@
             .item-qty { width: 10%; text-align: center; }
             .item-price { width: 35%; text-align: right; }
             .no-print { display: none; }
+            .payment-method {
+                background-color: #f0f0f0;
+                padding: 3px;
+                text-align: center;
+                font-weight: bold;
+                margin: 5px 0;
+            }
         }
         body {
             font-family: 'Courier New', monospace;
@@ -65,6 +72,13 @@
         .item-qty { width: 10%; text-align: center; }
         .item-price { width: 35%; text-align: right; }
         .no-print { display: none; }
+        .payment-method {
+            background-color: #f0f0f0;
+            padding: 3px;
+            text-align: center;
+            font-weight: bold;
+            margin: 5px 0;
+        }
     </style>
 </head>
 <body>
@@ -96,6 +110,14 @@
     </table>
     
     <div class="divider"></div>
+    
+    <!-- TAMBAH INFORMASI METODE PEMBAYARAN -->
+    <div class="payment-method">
+        METODE: {{ strtoupper($metode_pembayaran) }}
+        @if($metode_pembayaran === 'hutang')
+            (PIUTANG)
+        @endif
+    </div>
     
     <table>
         <thead>
@@ -139,6 +161,9 @@
             <td>Grand Total:</td>
             <td class="text-right">Rp {{ number_format($grand_total, 0, ',', '.') }}</td>
         </tr>
+        
+        <!-- TAMPILKAN BAYAR & KEMBALIAN HANYA UNTUK TUNAI -->
+        @if($metode_pembayaran === 'tunai')
         <tr>
             <td>Bayar:</td>
             <td class="text-right">Rp {{ number_format($bayar, 0, ',', '.') }}</td>
@@ -147,6 +172,13 @@
             <td>Kembalian:</td>
             <td class="text-right">Rp {{ number_format($kembalian, 0, ',', '.') }}</td>
         </tr>
+        @else
+        <!-- UNTUK HUTANG, TAMPILKAN INFORMASI PIUTANG -->
+        <tr class="bold">
+            <td>Status:</td>
+            <td class="text-right">PIUTANG</td>
+        </tr>
+        @endif
     </table>
     
     <div class="divider"></div>
@@ -157,16 +189,6 @@
             *** BARANG SUDAH DIBELI TIDAK DAPAT DIKEMBALIKAN ***
         </div>
     </div>
-
-    {{-- <!-- Tombol untuk testing (akan hilang saat print) -->
-    <div class="no-print" style="margin-top: 20px; text-align: center;">
-        <button onclick="window.print()" style="padding: 10px 20px; background: #007bff; color: white; border: none; border-radius: 5px; cursor: pointer;">
-            🖨️ Print Struk
-        </button>
-        <button onclick="window.close()" style="padding: 10px 20px; background: #6c757d; color: white; border: none; border-radius: 5px; cursor: pointer; margin-left: 10px;">
-            ❌ Tutup
-        </button>
-    </div> --}}
 
     <script>
         window.onload = function() {

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\LaporanPerNotas;
 
 use App\Filament\Resources\LaporanPerNotas\Pages\ManageLaporanPerNotas;
+use App\Filament\Resources\LaporanPerNotas\Widgets\CustomerOverview;
 use App\Models\Penjualan;
 use BackedEnum;
 use Filament\Tables\Filters\Filter;
@@ -11,14 +12,17 @@ use Filament\Resources\Resource;
 use Carbon\Carbon;
 use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Indicator;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -124,6 +128,37 @@ class LaporanPerNotaResource extends Resource
                     ->searchable()
                     ->sortable(),
 
+                TextColumn::make('metode_pembayaran')
+                    ->label('Pembayaran')
+                    ->formatStateUsing(fn ($state) => match($state) {
+                        'tunai' => 'Tunai',
+                        'hutang' => 'Hutang'
+                    })
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'tunai' => 'success',
+                        'hutang' => 'warning',
+                    })
+                    ->alignCenter(),
+
+                SelectColumn::make('status_pembayaran')
+                    ->native(false)
+                    ->options([
+                        'lunas' => 'Lunas',
+                        'hutang' => 'Hutang'
+                    ])
+                    ->rules(['required'])
+                    ->validationMessages(['required' => 'Status pembayaran wajib dipilih'])
+                    ->disabled(fn ($record) => $record->metode_pembayaran === 'tunai')
+                    ->afterStateUpdated(function ($record, $state) {
+                        Notification::make()
+                            ->title('Berhasil')
+                            ->body("Status pembayaran berhasil diubah menjadi {$state}")
+                            ->success()
+                            ->color('success')
+                            ->send();
+                    }),
+
                 TextColumn::make('total')
                     ->sortable()
                     ->money('IDR')
@@ -150,65 +185,22 @@ class LaporanPerNotaResource extends Resource
                         return $record->barangs->sum(function ($barang) {
                             return $barang->harga_beli * $barang->qty;
                         });
-                    })
-                    ->summarize(
-                        Summarizer::make()
-                            ->label('Total HPP')
-                            ->using(function ($livewire) {
-                                $query = $livewire->getFilteredTableQuery();
-                                
-                                $penjualanIds = $query->pluck('id');
-                                
-                                if ($penjualanIds->isEmpty()) {
-                                    return 0;
-                                }
-                                
-                                return DB::table('penjualan_details as pd')
-                                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
-                                    ->whereIn('pd.penjualan_id', $penjualanIds)
-                                    ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
-                                    ->value('total_hpp') ?? 0;
-                            })
-                            ->money('IDR')
-                    ),
+                    }),
 
                 TextColumn::make('tanggal')
                     ->date('j M Y')
-                    ->sortable()
-                    ->summarize(
-                        Summarizer::make()
-                            ->label('Total Laba Bersih')
-                            ->using(function ($livewire) {
-                                $query = $livewire->getFilteredTableQuery();
-                                
-                                $penjualanIds = $query->pluck('id');
-                                
-                                if ($penjualanIds->isEmpty()) {
-                                    return 0;
-                                }
-                                
-                                $totalPenjualan = DB::table('penjualans')
-                                    ->whereIn('id', $penjualanIds)
-                                    ->sum('grand_total');
-                                
-                                $totalHpp = DB::table('penjualan_details as pd')
-                                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
-                                    ->whereIn('pd.penjualan_id', $penjualanIds)
-                                    ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
-                                    ->value('total_hpp') ?? 0;
-                                
-                                return $totalPenjualan - $totalHpp;
-                            })
-                            ->money('IDR')
-                    ),
-
-                TextColumn::make('user.name')
-                    ->label('Kasir')
-                    ->searchable()
                     ->sortable(),
             ])
             ->defaultSort('tanggal', direction: 'desc')
             ->filters([
+                SelectFilter::make('status_pembayaran')
+                    ->label('Status Pembayaran')
+                    ->native(false)
+                    ->options([
+                        'lunas' => 'Lunas',
+                        'hutang' => 'Hutang'
+                    ]),
+
                 Filter::make('periode')
                     ->schema([
                         DatePicker::make('dari_tanggal')
@@ -248,7 +240,9 @@ class LaporanPerNotaResource extends Resource
                     })  
             ])
             ->recordActions([
-                ViewAction::make(),
+                ViewAction::make()
+                    ->iconButton()
+                    ->tooltip('Lihat detail'),
             ]);
     }
 

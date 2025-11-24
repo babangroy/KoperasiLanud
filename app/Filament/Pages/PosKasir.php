@@ -4,7 +4,6 @@ namespace App\Filament\Pages;
 
 use Filament\Pages\Page;
 use Filament\Forms;
-use Filament\Forms\Form;
 use Filament\Notifications\Notification;
 use App\Models\Anggota;
 use App\Models\Barang;
@@ -51,6 +50,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
             'items' => [],
             'diskon' => 0,
             'ppn' => 0,
+            'metode_pembayaran' => 'tunai', // TAMBAH INI
             'bayar' => 0,
             'grand_total' => 0,
             'kembalian' => 0,
@@ -190,7 +190,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
             ->alignEnd(),
 
             // ================= BARIS BAWAH - RINGKASAN PEMBAYARAN =================
-            Section::make('Ringkasan Pembayaran')
+           Section::make('Ringkasan Pembayaran')
                 ->schema([
                     Grid::make(4)
                         ->schema([
@@ -238,6 +238,19 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
                         ]),
 
+                    // TAMBAH SELECT METODE PEMBAYARAN DI SINI
+                    Select::make('metode_pembayaran')
+                        ->label('Metode Pembayaran')
+                        ->options([
+                            'tunai' => 'Tunai',
+                            'hutang' => 'Hutang'
+                        ])
+                        ->default('tunai')
+                        ->required()
+                        ->live()
+                        ->columnSpanFull()
+                        ->disabled(fn (callable $get) => empty($get('anggota_id'))),
+
                     Grid::make(4)
                         ->schema([
                             TextInput::make('bayar')
@@ -251,6 +264,8 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                     $set('kembalian', max(0, $state - $grandTotal));
                                 })
                                 ->columnSpan(2)
+                                ->visible(fn (callable $get) => $get('metode_pembayaran') === 'tunai')
+                                ->required(fn (callable $get) => $get('metode_pembayaran') === 'tunai')
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
 
                             TextInput::make('kembalian')
@@ -260,6 +275,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->readOnly()
                                 ->default(0)
                                 ->columnSpan(2)
+                                ->visible(fn (callable $get) => $get('metode_pembayaran') === 'tunai')
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
                         ]),
 
@@ -274,7 +290,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                             ->disabled(fn () => 
                                 empty($this->data['anggota_id']) || 
                                 empty($this->data['items']) ||
-                                (($this->data['bayar'] ?? 0) < $this->hitungGrandTotal())
+                                $this->isPaymentInsufficient()
                             )
                             ->action(fn() => $this->simpanTransaksi()),
 
@@ -289,7 +305,6 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                             })
                             ->visible(fn () => !empty($this->data['items']) || !empty($this->data['anggota_id']))
                     ])
-                        
                     ->alignEnd(),
                 ])
                 ->columnSpanFull(),
@@ -462,6 +477,21 @@ private function cariBarangDiCart($barangId, $items): int|false
 }
 
 /**
+ * Validasi pembayaran berdasarkan metode
+ */
+private function isPaymentInsufficient(): bool
+{
+    $metodePembayaran = $this->data['metode_pembayaran'] ?? 'tunai';
+    $grandTotal = $this->hitungGrandTotal();
+    
+    if ($metodePembayaran === 'tunai') {
+        return ($this->data['bayar'] ?? 0) < $grandTotal;
+    }
+    
+    // Untuk hutang, tidak perlu validasi jumlah bayar
+    return false;
+}
+/**
  * Hitung subtotal dengan optimasi
  */
 private function hitungSubTotal(): float
@@ -489,14 +519,19 @@ public function updateGrandTotalManual(): void
 {
     $grandTotal = $this->hitungGrandTotal();
     $subtotal = $this->hitungSubTotal();
+    $metodePembayaran = $this->data['metode_pembayaran'] ?? 'tunai';
     
     $this->data['grand_total'] = $grandTotal;
     $this->data['subtotal'] = $subtotal;
     
-    // Update kembalian jika bayar sudah diisi
-    $bayar = $this->data['bayar'] ?? 0;
-    if ($bayar > 0) {
+    // Update kembalian hanya untuk metode tunai
+    if ($metodePembayaran === 'tunai') {
+        $bayar = $this->data['bayar'] ?? 0;
         $this->data['kembalian'] = max(0, $bayar - $grandTotal);
+    } else {
+        // Reset bayar dan kembalian untuk metode hutang
+        $this->data['bayar'] = 0;
+        $this->data['kembalian'] = 0;
     }
 }
 
@@ -507,6 +542,7 @@ public function simpanTransaksi(): void
 {
     $data = $this->data;
     $items = $data['items'] ?? [];
+    $metodePembayaran = $data['metode_pembayaran'] ?? 'tunai';
 
     // Validasi dasar
     if (empty($data['anggota_id'])) {
@@ -526,13 +562,17 @@ public function simpanTransaksi(): void
     }
 
     $grandTotal = $this->hitungGrandTotal();
-    if (($data['bayar'] ?? 0) < $grandTotal) {
-        Notification::make()
-            ->title('Pembayaran kurang')
-            ->body("Jumlah bayar Rp " . number_format($data['bayar'] ?? 0, 0, ',', '.') . " kurang dari grand total Rp " . number_format($grandTotal, 0, ',', '.'))
-            ->danger()
-            ->send();
-        return;
+    
+    // Validasi pembayaran berdasarkan metode
+    if ($metodePembayaran === 'tunai') {
+        if (($data['bayar'] ?? 0) < $grandTotal) {
+            Notification::make()
+                ->title('Pembayaran kurang')
+                ->body("Jumlah bayar Rp " . number_format($data['bayar'] ?? 0, 0, ',', '.') . " kurang dari grand total Rp " . number_format($grandTotal, 0, ',', '.'))
+                ->danger()
+                ->send();
+            return;
+        }
     }
 
     // Preload semua barang sekaligus untuk validasi stok
@@ -573,8 +613,8 @@ public function simpanTransaksi(): void
 
     // Simpan transaksi dengan bulk operations
     $penjualan = null;
-    DB::transaction(function () use ($data, $items, $grandTotal, $barangs, &$penjualan) {
-        // Create penjualan
+    DB::transaction(function () use ($data, $items, $grandTotal, $barangs, $metodePembayaran, &$penjualan) {
+        // Create penjualan - TAMBAH METODE_PEMBAYARAN DAN STATUS_PEMBAYARAN
         $penjualan = Penjualan::create([
             'nomor_nota' => Penjualan::generateNomorNota(),
             'anggota_id' => $data['anggota_id'],
@@ -583,6 +623,8 @@ public function simpanTransaksi(): void
             'diskon' => $data['diskon'] ?? 0,
             'ppn' => $data['ppn'] ?? 0,
             'grand_total' => $grandTotal,
+            'metode_pembayaran' => $metodePembayaran, // INSERT METODE PEMBAYARAN
+            'status_pembayaran' => $metodePembayaran === 'tunai' ? 'lunas' : 'hutang', // INSERT STATUS PEMBAYARAN
             'user_id' => Auth::id(),
         ]);
 
@@ -624,10 +666,13 @@ public function simpanTransaksi(): void
         'grand_total' => $grandTotal,
         'bayar' => $data['bayar'] ?? 0,
         'kembalian' => $data['kembalian'] ?? 0,
+        'metode_pembayaran' => $metodePembayaran,
     ];
 
+    $message = $metodePembayaran === 'tunai' ? 'Transaksi tunai berhasil disimpan!' : 'Transaksi hutang berhasil disimpan!';
+    
     Notification::make()
-        ->title('Transaksi berhasil disimpan!')
+        ->title($message)
         ->success()
         ->send();
         
@@ -657,6 +702,7 @@ public function performReset(): void
         'items' => [],
         'diskon' => 0,
         'ppn' => 0,
+        'metode_pembayaran' => 'tunai', // TAMBAH INI
         'bayar' => 0,
         'grand_total' => 0,
         'kembalian' => 0,
@@ -712,6 +758,7 @@ public function printStrukSetelahSimpan(): void
             'grand_total' => $this->savedTransactionData['grand_total'] ?? 0,
             'bayar' => $this->savedTransactionData['bayar'] ?? 0,
             'kembalian' => $this->savedTransactionData['kembalian'] ?? 0,
+            'metode_pembayaran' => $this->savedTransactionData['metode_pembayaran'] ?? 'tunai', // TAMBAH INI
             'tanggal' => $tanggal->format('d/m/Y H:i:s'),
             'kasir' => Auth::user()->name,
             'nomor_nota' => $this->savedTransactionData['penjualan']->nomor_nota,
@@ -738,6 +785,7 @@ public function resetFormSetelahPrint(): void
         'items' => [],
         'diskon' => 0,
         'ppn' => 0,
+        'metode_pembayaran' => 'tunai', // TAMBAH INI
         'bayar' => 0,
         'grand_total' => 0,
         'kembalian' => 0,
