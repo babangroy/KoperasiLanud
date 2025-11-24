@@ -12,6 +12,7 @@ class Barang extends Model
 
     protected $fillable = [
         'kode',
+        'barcode',
         'nama',
         'id_kategori',
         'merek',

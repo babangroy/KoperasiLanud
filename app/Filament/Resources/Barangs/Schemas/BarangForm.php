@@ -17,20 +17,40 @@ class BarangForm
         return $schema
             ->components([
 
+                TextInput::make('barcode')
+                    ->label('Barcode Barang')
+                    ->unique(ignoreRecord:true)
+                    ->maxLength(255)
+                    ->validationMessages([
+                        'unique' => 'Barcode sudah digunakan',
+                        'max' => 'Maksimal 255 karakter'
+                    ]),
+
                 TextInput::make('nama')
                     ->label('Nama Barang')
-                    ->required(),
+                    ->required()
+                    ->maxLength(255)
+                    ->validationMessages([
+                        'required' => 'Nama barang wajib di isi'
+                    ]),
 
                 Select::make('id_kategori')
                     ->label('Kategori')
-                    ->options(Kategori::query()->pluck('nama', 'id')->toArray())
+                    ->options(Kategori::query()->pluck('nama', 'id'))
                     ->searchable()
                     ->preload()
-                    ->required(),
+                    ->required()
+                    ->validationMessages([
+                        'required' => 'Kategori wajib di pilih'
+                    ]),
 
                 TextInput::make('merek')
                     ->label('Merek')
-                    ->maxLength(100),
+                    ->required()
+                    ->maxLength(255)
+                    ->validationMessages([
+                        'required' => 'Merek wjib di isi'
+                    ]),
 
                 TextInput::make('harga_beli')
                     ->label('Harga Beli')
@@ -39,7 +59,12 @@ class BarangForm
                     ->numeric()
                     ->prefix('Rp')
                     ->default(0)
-                    ->required(),
+                    ->required()
+                    ->minValue(100)
+                    ->validationMessages([
+                        'required' => 'Harga beli wajib di isi',
+                        'min' => 'Harga beli minimal Rp. 100',
+                    ]),
 
                 TextInput::make('harga_jual')
                     ->label('Harga Jual')

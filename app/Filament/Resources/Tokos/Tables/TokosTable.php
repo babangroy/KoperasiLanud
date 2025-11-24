@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Tokos\Tables;
 
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -26,7 +27,9 @@ class TokosTable
             ])
             ->recordUrl(null)
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()
+                    ->modalWidth('md'),
+                DeleteAction::make()
             ]);
     }
 }

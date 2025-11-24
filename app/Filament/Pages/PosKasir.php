@@ -14,6 +14,9 @@ use App\Models\Toko;
 use BackedEnum;
 use Carbon\Carbon;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
@@ -57,15 +60,22 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
     protected function getFormSchema(): array
     {
         return [
-            // ================= BARIS ATAS - PILIH ANGGOTA & BARANG =================
+            // ================= PILIH ANGGOTA & BARANG =================
             Grid::make()
                 ->schema([
                     // Pilih Anggota
                     Section::make('Informasi Anggota')
                         ->schema([
-                            Forms\Components\Select::make('anggota_id')
+                            Select::make('anggota_id')
                                 ->label('Pilih Anggota')
-                                ->options(Anggota::pluck('nama', 'id')->toArray())
+                                ->options(
+                                    Anggota::orderBy('nama', 'asc')
+                                        ->get(['id', 'nrp', 'nama'])
+                                        ->mapWithKeys(fn($anggota) => [
+                                            $anggota->id => "{$anggota->nrp} | {$anggota->nama}"
+                                        ])
+                                        ->toArray()
+                                )
                                 ->searchable()
                                 ->preload()
                                 ->native(false)
@@ -78,12 +88,15 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                     // Pilih Barang
                     Section::make('Pilih Barang')
                         ->schema([
-                            Forms\Components\Select::make('selected_barang_id')
+                            Select::make('selected_barang_id')
                                 ->label('Pilih Barang')
                                 ->options(
                                     Barang::where('stok', '>', 0)
-                                        ->pluck('nama', 'id')
-                                        ->map(fn($nama, $id) => $nama . ' (Stok: ' . Barang::find($id)->stok . ')')
+                                        ->orderBy('nama', 'asc')
+                                        ->get(['id','barcode', 'nama', 'stok'])
+                                        ->mapWithKeys(fn($barang) => [
+                                            $barang->id => "{$barang->barcode} | {$barang->nama} | Stok: {$barang->stok}"
+                                        ])
                                         ->toArray()
                                 )
                                 ->searchable()
@@ -95,9 +108,6 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                         $this->tambahBarangKeCart($state, $get, $set);
                                     }
                                 })
-                                ->hint(fn (callable $get) => empty($get('anggota_id')) 
-                                    ? 'Pilih anggota terlebih dahulu' 
-                                    : 'Pilih barang untuk ditambahkan ke keranjang'),
                         ]) 
                         ->columnSpan(2),
                 ])
@@ -106,15 +116,15 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
             // ================= BARIS TENGAH - DAFTAR KERANJANG (FULL WIDTH) =================
             Section::make('Daftar Keranjang')
                 ->schema([
-                    Forms\Components\Repeater::make('items')
+                    Repeater::make('items')
                         ->label('')
                         ->schema([
-                            Forms\Components\TextInput::make('nama_barang')
+                            TextInput::make('nama_barang')
                                 ->label('Produk')
                                 ->readOnly()
                                 ->columnSpan(3),
 
-                            Forms\Components\TextInput::make('qty')
+                            TextInput::make('qty')
                                 ->label('Jumlah')
                                 ->numeric()
                                 ->default(1)
@@ -129,14 +139,14 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->columnSpan(1)
                                 ->disabled(fn (callable $get) => empty($get('../../anggota_id'))),
 
-                            Forms\Components\TextInput::make('harga_jual')
+                            TextInput::make('harga_jual')
                                 ->label('Harga Satuan')
                                 ->numeric()
                                 ->prefix('Rp')
                                 ->readOnly()
                                 ->columnSpan(2),
 
-                            Forms\Components\TextInput::make('total')
+                            TextInput::make('total')
                                 ->label('Total')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -184,7 +194,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                 ->schema([
                     Grid::make(4)
                         ->schema([
-                            Forms\Components\TextInput::make('subtotal')
+                            TextInput::make('subtotal')
                                 ->label('Subtotal')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -196,7 +206,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->columnSpan(1)
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
 
-                            Forms\Components\TextInput::make('diskon')
+                            TextInput::make('diskon')
                                 ->label('Diskon')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -207,7 +217,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->columnSpan(1)
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
 
-                            Forms\Components\TextInput::make('ppn')
+                            TextInput::make('ppn')
                                 ->label('PPN')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -218,7 +228,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->columnSpan(1)
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
 
-                            Forms\Components\TextInput::make('grand_total')
+                            TextInput::make('grand_total')
                                 ->label('Grand Total')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -230,7 +240,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
 
                     Grid::make(4)
                         ->schema([
-                            Forms\Components\TextInput::make('bayar')
+                            TextInput::make('bayar')
                                 ->label('Jumlah Bayar')
                                 ->numeric()
                                 ->prefix('Rp')
@@ -243,7 +253,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->columnSpan(2)
                                 ->disabled(fn (callable $get) => empty($get('anggota_id'))),
 
-                            Forms\Components\TextInput::make('kembalian')
+                            TextInput::make('kembalian')
                                 ->label('Kembalian')
                                 ->numeric()
                                 ->prefix('Rp')

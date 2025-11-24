@@ -17,30 +17,39 @@ class BarangsTable
                     ->label('No.')
                     ->rowIndex()
                     ->width(70)
-                    ->grow(false)
                     ->alignCenter(), 
+
                 TextColumn::make('kode')
-                    ->searchable()
-                    ->sortable(),
+                    ->searchable(),
+
+                TextColumn::make('barcode')
+                    ->searchable(),
+
                 TextColumn::make('nama')
                     ->searchable()
                     ->sortable(),
+
                 TextColumn::make('kategori.nama')
                     ->label('Kategori')
                     ->sortable()
                     ->searchable(),
+
                 TextColumn::make('merek')
                     ->searchable(),
+
                 TextColumn::make('harga_beli')
                     ->prefix('Rp. ')
                     ->numeric(),
+
                 TextColumn::make('harga_jual')
                     ->prefix('Rp. ')    
                     ->numeric(),
+
                 TextColumn::make('satuan.nama')
                     ->label('Satuan')
                     ->sortable()
                     ->searchable(),
+                    
                 TextColumn::make('stok')
                     ->badge()
                     ->color(function ($state) {
