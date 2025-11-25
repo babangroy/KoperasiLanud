@@ -51,7 +51,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
             'items' => [],
             'diskon' => 0,
             'ppn' => 0,
-            'metode_pembayaran' => 'tunai', // TAMBAH INI
+            'metode_pembayaran' => 'tunai',
             'bayar' => 0,
             'grand_total' => 0,
             'kembalian' => 0,
@@ -92,28 +92,43 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                         Select::make('selected_barang_id')
                             ->label('Pilih Barang')
                             ->options(function () {
-                                $subquery = DB::table('pembelian_details as pd')
-                                    ->select('pd.id')
-                                    ->join('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
-                                    ->where('pd.tersedia', '>', 0)
-                                    ->orderBy('p.tgl_pembelian', 'asc');
-
-                                return DB::table('pembelian_details as pd')
-                                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
-                                    ->leftJoin('hargas as h', function($join){
-                                        $join->on('h.barang_id', '=', 'pd.barang_id')
+                                return DB::table('barangs as b')
+                                    ->leftJoin('pembelian_details as pd', 'pd.barang_id', '=', 'b.id')
+                                    ->leftJoin('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
+                                    ->leftJoin('hargas as h', function ($join) {
+                                        $join->on('h.barang_id', '=', 'b.id')
                                             ->on('h.pembelian_detail_id', '=', 'pd.id');
                                     })
-                                    ->join('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
-                                    ->whereIn('pd.id', $subquery)
-                                    ->orderBy('p.tgl_pembelian', 'asc')
-                                    ->get(['pd.id as pembelian_detail_id', 'b.id as barang_id', 'b.barcode', 'b.nama', 'b.merek', 'pd.tersedia', 'h.harga'])
-                                    ->mapWithKeys(function($row){
-                                        $label = "{$row->barcode} | {$row->nama} - {$row->merek} | Stok: {$row->tersedia} | Harga: Rp ".number_format($row->harga,0,',','.');
+                                    ->where('pd.tersedia', '>', 0)
+                                    ->whereRaw('pd.id = (
+                                        SELECT pd2.id FROM pembelian_details pd2
+                                        JOIN pembelians p2 ON p2.id = pd2.pembelian_id
+                                        WHERE pd2.barang_id = b.id AND pd2.tersedia > 0
+                                        ORDER BY p2.tgl_pembelian ASC
+                                        LIMIT 1
+                                    )')
+                                    ->select([
+                                        'b.id as barang_id',
+                                        'b.barcode',
+                                        'b.nama',
+                                        'b.merek',
+                                        'pd.id as pembelian_detail_id',
+                                        'pd.tersedia',
+                                        'h.harga',
+                                        'p.tgl_pembelian'
+                                    ])
+                                    ->orderBy('b.nama', 'asc')
+                                    ->get()
+                                    ->mapWithKeys(function ($row) {
+                                        $label = "{$row->barcode} | {$row->nama} - {$row->merek}"
+                                            . " | Stok: {$row->tersedia}"
+                                            . " | Harga: Rp " . number_format($row->harga ?? 0, 0, ',', '.');
+
                                         return [$row->barang_id => $label];
                                     })
                                     ->toArray();
                             })
+
                             ->searchable()
                             ->preload()
                             ->live()
@@ -222,9 +237,14 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                             TextInput::make('ppn')
                                 ->label('PPN')
                                 ->numeric()
-                                ->prefix('Rp')
+                                ->suffix('%')
                                 ->default(0)
                                 ->minValue(0)
+                                ->maxValue(100)
+                                ->maxLength(3)
+                                ->validationMessages([
+                                    'minValue' => 'Diskon tidak boleh dibawah 0'
+                                ])
                                 ->live(onBlur: true)
                                 ->afterStateUpdated(fn() => $this->updateGrandTotalManual())
                                 ->columnSpan(1)
@@ -506,18 +526,32 @@ private function hitungGrandTotal(): float
 {
     $subtotal = $this->hitungSubTotal();
     $diskon = max(0, floatval($this->data['diskon'] ?? 0));
-    $ppn = max(0, floatval($this->data['ppn'] ?? 0));
-
-    return ($subtotal - $diskon) + $ppn;
+    $ppnPersentase = max(0, floatval($this->data['ppn'] ?? 0)); // PPN sebagai persentase
+    
+    // Hitung PPN sebagai nominal dari subtotal setelah diskon
+    $subtotalSetelahDiskon = $subtotal - $diskon;
+    $ppnNominal = $subtotalSetelahDiskon * ($ppnPersentase / 100);
+    
+    return $subtotalSetelahDiskon + $ppnNominal;
 }
 
 /**
  * Update grand total dengan optimasi
  */
+/**
+ * Update grand total dengan optimasi
+ */
 public function updateGrandTotalManual(): void
 {
-    $grandTotal = $this->hitungGrandTotal();
     $subtotal = $this->hitungSubTotal();
+    $diskon = max(0, floatval($this->data['diskon'] ?? 0));
+    $ppnPersentase = max(0, floatval($this->data['ppn'] ?? 0));
+    
+    // Hitung PPN sebagai nominal
+    $subtotalSetelahDiskon = $subtotal - $diskon;
+    $ppnNominal = $subtotalSetelahDiskon * ($ppnPersentase / 100);
+    $grandTotal = $subtotalSetelahDiskon + $ppnNominal;
+    
     $metodePembayaran = $this->data['metode_pembayaran'] ?? 'tunai';
     
     $this->data['grand_total'] = $grandTotal;
@@ -534,6 +568,9 @@ public function updateGrandTotalManual(): void
     }
 }
 
+/**
+ * Simpan transaksi dengan optimasi query dan validation
+ */
 /**
  * Simpan transaksi dengan optimasi query dan validation
  */
@@ -574,77 +611,103 @@ public function simpanTransaksi(): void
         }
     }
 
-    // Preload semua barang sekaligus untuk validasi stok
-    $barangIds = collect($items)->pluck('barang_id')->unique()->toArray();
-    $barangs = Barang::whereIn('id', $barangIds)
-        ->get(['id', 'nama', 'stok'])
-        ->keyBy('id');
-
-    // Validasi stok dengan data yang sudah di-load
-    foreach ($items as $item) {
-        if (!isset($item['barang_id'], $item['qty'])) {
-            Notification::make()
-                ->title('Data barang tidak valid')
-                ->danger()
-                ->send();
-            return;
-        }
-
-        $barang = $barangs[$item['barang_id']] ?? null;
-        if (!$barang) {
-            Notification::make()
-                ->title('Barang tidak ditemukan')
-                ->body("Barang dengan ID {$item['barang_id']} tidak ditemukan")
-                ->danger()
-                ->send();
-            return;
-        }
-
-        if ($barang->stok < $item['qty']) {
-            Notification::make()
-                ->title('Stok tidak mencukupi')
-                ->body("Stok {$barang->nama} hanya {$barang->stok}, tidak cukup untuk {$item['qty']}")
-                ->danger()
-                ->send();
-            return;
-        }
+    // Validasi stok
+    if (!$this->validasiStokBarang($items)) {
+        return;
     }
 
+    if (!$this->validasiHargaJualMinimal($items, $data)) {
+        return;
+    }
+    
     // Simpan transaksi dengan bulk operations
     $penjualan = null;
-        DB::transaction(function () use ($data, $items, $grandTotal, &$penjualan) {
-            $penjualan = Penjualan::create([
-                'nomor_nota' => Penjualan::generateNomorNota(),
-                'anggota_id' => $data['anggota_id'],
-                'tanggal' => now(),
-                'total' => $data['subtotal'] ?? 0, 
-                'diskon' => $data['diskon'] ?? 0,
-                'ppn' => $data['ppn'] ?? 0,
-                'grand_total' => $grandTotal,
-                'metode_pembayaran' => $data['metode_pembayaran'],
-                'status_pembayaran' => $data['metode_pembayaran'] === 'tunai' ? 'lunas' : 'hutang',
-                'user_id' => Auth::id(),
-            ]);
+    DB::transaction(function () use ($data, $items, $grandTotal, &$penjualan) {
+        $penjualan = Penjualan::create([
+            'nomor_nota' => Penjualan::generateNomorNota(),
+            'anggota_id' => $data['anggota_id'],
+            'tanggal' => now(),
+            'total' => $data['subtotal'] ?? 0, 
+            'diskon' => $data['diskon'] ?? 0,
+            'ppn' => $data['ppn'] ?? 0,
+            'grand_total' => $grandTotal,
+            'metode_pembayaran' => $data['metode_pembayaran'],
+            'status_pembayaran' => $data['metode_pembayaran'] === 'tunai' ? 'lunas' : 'hutang',
+            'user_id' => Auth::id(),
+        ]);
 
-            $penjualanDetails = [];
-            foreach ($items as $item) {
-                $penjualanDetails[] = [
-                    'penjualan_id' => $penjualan->id,
-                    'barang_id' => $item['barang_id'],
-                    'qty' => $item['qty'],
-                    'harga' => $item['harga_jual'],
-                    'subtotal' => $item['total'],
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ];
+        $penjualanDetails = [];
+        $pergerakanStoks = [];
+        $stokUpdates = [];
+        
+        $totalKotor = collect($items)->sum('total');
+        
+        $diskonNominal = floatval($data['diskon'] ?? 0);
+        $ppnPersentase = floatval($data['ppn'] ?? 0);
 
-                // Update stok pembelian_detail
-                DB::table('pembelian_details')
-                    ->where('id', $item['pembelian_detail_id'])
-                    ->decrement('tersedia', $item['qty']);
+        foreach ($items as $item) {
+            $proporsiItem = $totalKotor > 0 ? ($item['total'] / $totalKotor) : 0;
+            
+            $diskonPerItem = $diskonNominal * $proporsiItem;
+            
+            $subtotalSetelahDiskon = $item['total'] - $diskonPerItem;
+            
+            $ppnPerItem = $subtotalSetelahDiskon * ($ppnPersentase / 100);
+            
+            $totalFinalPerItem = $subtotalSetelahDiskon + $ppnPerItem;
+            
+            $hargaFinalPerUnit = $totalFinalPerItem / $item['qty'];
+
+            $penjualanDetails[] = [
+                'penjualan_id' => $penjualan->id,
+                'barang_id'    => $item['barang_id'],
+                'pembelian_detail_id' => $item['pembelian_detail_id'],
+                'qty'          => $item['qty'],
+                'harga'        => $hargaFinalPerUnit,
+                'subtotal'     => $totalFinalPerItem,
+                'created_at'   => now(),
+                'updated_at'   => now(),
+            ];
+
+            // Update stok pembelian_detail
+            DB::table('pembelian_details')
+                ->where('id', $item['pembelian_detail_id'])
+                ->where('barang_id', $item['barang_id'])
+                ->decrement('tersedia', $item['qty']);
+
+            // Kumpulkan data untuk update stok barang
+            if (!isset($stokUpdates[$item['barang_id']])) {
+                $stokUpdates[$item['barang_id']] = 0;
             }
+            $stokUpdates[$item['barang_id']] += $item['qty'];
 
-            PenjualanDetail::insert($penjualanDetails);
+            // Insert ke tabel pergerakan_stoks
+            $sebelum = $this->getStokSebelumnya($item['barang_id']);
+            $perubahan = $item['qty'];
+            $sesudah = $sebelum - $perubahan;
+
+            $pergerakanStoks[] = [
+                'barang_id' => $item['barang_id'],
+                'pembelian_detail_id' => $item['pembelian_detail_id'],
+                'proses' => 'Penjualan',
+                'proses_id' => $penjualan->id,
+                'sebelum' => $sebelum,
+                'perubahan' => $perubahan,
+                'sesudah' => $sesudah,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ];
+        }
+
+        // Update stok barang di tabel stoks
+        foreach ($stokUpdates as $barangId => $jumlahDikurangi) {
+            DB::table('stoks')
+                ->where('barang_id', $barangId)
+                ->decrement('stok', $jumlahDikurangi);
+        }
+
+        PenjualanDetail::insert($penjualanDetails);
+        DB::table('pergerakan_stoks')->insert($pergerakanStoks);
     });
 
     // Simpan data untuk print
@@ -667,6 +730,139 @@ public function simpanTransaksi(): void
         ->send();
         
     $this->printStrukSetelahSimpan();
+}
+
+
+private function validasiHargaJualMinimal(array $items, array $data): bool
+{
+    $totalKotor = collect($items)->sum('total');
+    $diskonNominal = floatval($data['diskon'] ?? 0);
+    $ppnPersentase = floatval($data['ppn'] ?? 0);
+
+    foreach ($items as $item) {
+        // Ambil modal dari database
+        $modal = DB::table('hargas')
+            ->where('barang_id', $item['barang_id'])
+            ->where('pembelian_detail_id', $item['pembelian_detail_id'])
+            ->value('modal') ?? 0;
+
+        if ($modal <= 0) continue;
+
+        // Hitung proporsi diskon untuk item ini
+        $proporsiItem = $totalKotor > 0 ? ($item['total'] / $totalKotor) : 0;
+        $diskonPerItem = $diskonNominal * $proporsiItem;
+        
+        // Hitung harga jual per unit setelah diskon
+        $subtotalSetelahDiskon = $item['total'] - $diskonPerItem;
+        $hargaJualSetelahDiskonPerUnit = $subtotalSetelahDiskon / $item['qty'];
+
+        // Validasi: harga jual setelah diskon harus >= modal
+        if ($hargaJualSetelahDiskonPerUnit < $modal) {
+            $barang = DB::table('barangs')->where('id', $item['barang_id'])->first();
+            
+            Notification::make()
+                ->title('Harga jual terlalu rendah')
+                ->body(
+                    "Harga jual {$barang->nama} setelah diskon: Rp " . 
+                    number_format($hargaJualSetelahDiskonPerUnit, 0, ',', '.') . 
+                    " lebih rendah dari modal: Rp " . 
+                    number_format($modal, 0, ',', '.')
+                )
+                ->danger()
+                ->send();
+            return false;
+        }
+    }
+
+    return true;
+}
+/**
+ * Validasi stok barang (extract untuk cleaner code)
+ */
+private function validasiStokBarang(array $items): bool
+{
+    $barangIds = collect($items)->pluck('barang_id')->unique()->toArray();
+    $barangs = Barang::whereIn('id', $barangIds)
+        ->get(['id', 'nama'])
+        ->keyBy('id');
+
+    foreach ($items as $item) {
+        if (!isset($item['barang_id'], $item['qty'], $item['pembelian_detail_id'])) {
+            Notification::make()
+                ->title('Data barang tidak valid')
+                ->danger()
+                ->send();
+            return false;
+        }
+
+        $barang = $barangs[$item['barang_id']] ?? null;
+        if (!$barang) {
+            Notification::make()
+                ->title('Barang tidak ditemukan')
+                ->body("Barang dengan ID {$item['barang_id']} tidak ditemukan")
+                ->danger()
+                ->send();
+            return false;
+        }
+
+        if (!isset($item['harga_jual']) || floatval($item['harga_jual']) <= 0) {
+            Notification::make()
+                ->title('Harga tidak valid')
+                ->body("Harga untuk barang {$barang->nama} tidak boleh 0 atau kosong.")
+                ->danger()
+                ->send();
+            return false;
+        }        
+
+        $stokTersedia = DB::table('pembelian_details')
+            ->where('id', $item['pembelian_detail_id'])
+            ->where('barang_id', $item['barang_id'])
+            ->value('tersedia');
+
+        if ($stokTersedia === null) {
+            Notification::make()
+                ->title('Data pembelian detail tidak ditemukan')
+                ->body("Barang dengan ID {$item['barang_id']} dan pembelian detail ID {$item['pembelian_detail_id']} tidak ditemukan")
+                ->danger()
+                ->send();
+            return false;
+        }
+
+        if ($stokTersedia < $item['qty']) {
+            Notification::make()
+                ->title('Stok tidak mencukupi')
+                ->body("Stok {$barang->nama} hanya {$stokTersedia}, tidak cukup untuk {$item['qty']}")
+                ->danger()
+                ->send();
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Method baru untuk mendapatkan stok sebelumnya
+ */
+private function getStokSebelumnya($barangId): int
+{
+    // Ambil record terakhir dari pergerakan_stoks untuk barang ini
+    $lastMovement = DB::table('pergerakan_stoks')
+        ->where('barang_id', $barangId)
+        ->latest('id')
+        ->first();
+
+    // Jika ada record sebelumnya, gunakan nilai 'sesudah'
+    if ($lastMovement) {
+        return $lastMovement->sesudah;
+    }
+
+    // Jika tidak ada record, ambil dari tabel stoks
+    $stok = DB::table('stoks')
+        ->where('barang_id', $barangId)
+        ->value('stok');
+
+    return $stok ?? 0;
 }
 
 /**
@@ -692,7 +888,7 @@ public function performReset(): void
         'items' => [],
         'diskon' => 0,
         'ppn' => 0,
-        'metode_pembayaran' => 'tunai', // TAMBAH INI
+        'metode_pembayaran' => 'tunai',
         'bayar' => 0,
         'grand_total' => 0,
         'kembalian' => 0,
@@ -775,7 +971,7 @@ public function resetFormSetelahPrint(): void
         'items' => [],
         'diskon' => 0,
         'ppn' => 0,
-        'metode_pembayaran' => 'tunai', // TAMBAH INI
+        'metode_pembayaran' => 'tunai',
         'bayar' => 0,
         'grand_total' => 0,
         'kembalian' => 0,

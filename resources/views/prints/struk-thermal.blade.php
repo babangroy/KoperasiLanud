@@ -154,7 +154,7 @@
         @if($ppn > 0)
         <tr>
             <td>PPN:</td>
-            <td class="text-right">+ Rp {{ number_format($ppn, 0, ',', '.') }}</td>
+            <td class="text-right">+ {{ number_format($ppn, 0, ',', '.') }}%</td>
         </tr>
         @endif
         <tr class="bold">

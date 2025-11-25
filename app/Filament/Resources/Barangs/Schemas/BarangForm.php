@@ -40,13 +40,25 @@ class BarangForm
 
                         Select::make('id_kategori')
                             ->label('Kategori')
-                            ->options(Kategori::query()->orderBy('nama')->pluck('nama', 'id'))
+                            ->relationship(name:'kategori', titleAttribute:'nama')
                             ->searchable()
                             ->preload()
                             ->required()
                             ->validationMessages([
                                 'required' => 'Kategori wajib di pilih'
-                            ]),
+                            ])
+                            ->createOptionForm([
+                                TextInput::make('nama')
+                                    ->label('Nama Kategori')
+                                    ->required()
+                                    ->unique()
+                                    ->validationMessages([
+                                        'required' => 'Nama kategori wajib di isi',
+                                        'unique' => 'Nama kategori sudah ada',
+                                    ])
+                                    ->columnSpanFull(),
+                            ])
+                            ->createOptionAction(fn ($action) => $action->modalWidth('md')->modalHeading('Buat Kategori')),
 
                         TextInput::make('merek')
                             ->label('Merek')
@@ -58,12 +70,24 @@ class BarangForm
 
                         Select::make('id_satuan')
                             ->label('Satuan Terkecil')
-                            ->options(Satuan::query()->orderBy('nama')->pluck('nama', 'id'))
+                            ->relationship(name:'satuan', titleAttribute:'nama')
                             ->searchable()
                             ->required()
                             ->validationMessages([
                                 'required' => 'Satuan wajib di pilih'
-                            ]),
+                            ])
+                            ->createOptionForm([
+                                TextInput::make('nama')
+                                    ->label('Nama Satuan')
+                                    ->required()
+                                    ->unique()
+                                    ->validationMessages([
+                                        'required' => 'Nama satuan wajib di isi',
+                                        'unique' => 'Nama satuan sudah ada',
+                                    ])
+                                    ->columnSpanFull(),
+                            ])
+                            ->createOptionAction(fn ($action) => $action->modalWidth('md')->modalHeading('Buat Satuan')),
                     ])
 
 

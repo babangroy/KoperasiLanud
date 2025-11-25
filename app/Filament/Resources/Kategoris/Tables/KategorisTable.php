@@ -43,7 +43,7 @@ class KategorisTable
                             Notification::make()
                                 ->danger()
                                 ->title('Gagal')
-                                ->body('Masih ada barang yang menggunakan jenis ' . $record->nama)
+                                ->body('Masih ada barang yang menggunakan kategori ' . $record->nama)
                                 ->color(Color::Red)
                                 ->send();
 

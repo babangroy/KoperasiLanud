@@ -40,21 +40,20 @@ class Penjualan extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function barangs()
+    public function getTotalModalAttribute()
     {
-        return $this->hasManyThrough(
-            Barang::class,      
-            PenjualanDetail::class, 
-            'penjualan_id',        
-            'id',                 
-            'id',
-            'barang_id'
-        )->select('barangs.id', 'barangs.nama','barangs.harga_beli as harga_beli', 'penjualan_details.qty', 'penjualan_details.harga', 'penjualan_details.subtotal as subtotal');
-    }
-
-    public function getJumlahItemAttribute()
-    {
-        return $this->details()->sum('qty');
+        $total = 0;
+        
+        foreach ($this->details as $detail) {
+            $harga = DB::table('hargas')
+                ->where('barang_id', $detail->barang_id)
+                ->where('pembelian_detail_id', $detail->pembelian_detail_id)
+                ->first();
+                
+            $total += ($harga->modal ?? 0) * $detail->qty;
+        }
+        
+        return $total;
     }
 
     public static function generateNomorNota(): string
@@ -63,20 +62,6 @@ class Penjualan extends Model
         $countToday = static::whereDate('tanggal', now()->toDateString())->count() + 1;
         $number = str_pad($countToday, 4, '0', STR_PAD_LEFT);
         return $prefix . $number;
-    }
-
-    public static function getLaba()
-    {
-        return DB::table('penjualans as a')
-            ->selectRaw('a.*, 
-                (a.grand_total - COALESCE(
-                    (SELECT SUM(b.qty * c.harga_beli) 
-                     FROM penjualan_details b 
-                     LEFT JOIN barangs c ON b.barang_id = c.id 
-                     WHERE b.penjualan_id = a.id
-                     GROUP BY b.penjualan_id), 0
-                )) as laba'
-            );
     }
 
 }

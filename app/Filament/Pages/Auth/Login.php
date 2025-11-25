@@ -12,7 +12,7 @@ class Login extends BaseAuthLogin
     protected function getEmailFormComponent(): TextInput
     {
         return TextInput::make('username')
-            ->label('Username')
+            ->label('Nama Pengguna')
             ->autocomplete('username')
             ->required();
     }

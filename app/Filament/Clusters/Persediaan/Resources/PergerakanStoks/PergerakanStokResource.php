@@ -22,7 +22,7 @@ class PergerakanStokResource extends Resource
 {
     protected static ?string $model = PergerakanStok::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::ArrowsRightLeft;
 
     protected static string|UnitEnum|null $navigationGroup = 'History';
 
@@ -58,13 +58,12 @@ class PergerakanStokResource extends Resource
                     })
                     ->formatStateUsing(fn($record) => $record->barang->nama . ' | ' . $record->barang->merek),
 
-                TextColumn::make('detail.pembelian.kode')
-                    ->label('Kode Pembelian')
-                    ->alignCenter(),
-
                 TextColumn::make('proses')
-                    ->searchable()
-                    ->alignCenter(),
+                    ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        'Pembelian' => 'success',
+                        'Penjualan' => 'danger',
+                    }),
 
                 TextColumn::make('sebelum')
                     ->numeric()
@@ -87,9 +86,11 @@ class PergerakanStokResource extends Resource
                 Filter::make('created_at')
                     ->schema([
                         DatePicker::make('mulai')
-                            ->label('Mulai'),
+                            ->label('Mulai')
+                            ->default(now()->toDateString()),
                         DatePicker::make('sampai')
-                            ->label('Sampai'),
+                            ->label('Sampai')
+                            ->default(now()->toDateString()),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return $query

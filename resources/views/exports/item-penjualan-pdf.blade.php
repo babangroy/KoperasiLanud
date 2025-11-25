@@ -48,6 +48,9 @@
             text-align: center; 
             vertical-align: middle;
         }
+        .text-left { 
+            text-align: left; 
+        }
         .footer {
             margin-top: 5px;
             text-align: right;
@@ -69,32 +72,39 @@
     </div>
 
     @if($records->count() > 0)
+        @php
+            $totalQty = $records->sum('total_qty');
+            $totalSubtotal = $records->sum('total_subtotal');
+        @endphp
+
         <table class="table">
             <thead>
                 <tr>
                     <th width="30" class="text-center">No.</th>
                     <th width="90" class="text-center">Kode Barang</th>
                     <th class="text-center">Nama Barang</th>
-                    <th class="text-center">Jumlah</th>
-                    <th class="text-center">Sub Total</th>
+                    <th class="text-center">Merek</th>
+                    <th class="text-center">Jumlah Terjual</th>
+                    <th class="text-center">Total Penjualan</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($records as $index => $record)
                 <tr>
                     <td class="text-center">{{ $index + 1 }}</td>
-                    <td class="text-center">{{ $record->kode_barang }}</td>
-                    <td class="text-left">{{ $record->nama_barang }}</td>
-                    <td class="text-center">{{ number_format($record->jumlah, 0, ',', '.') }}</td>
+                    <td class="text-center">{{ $record->barang->kode ?? '-' }}</td>
+                    <td class="text-left">{{ $record->barang->nama ?? '-' }}</td>
+                    <td class="text-left">{{ $record->barang->merek ?? '-' }}</td>
+                    <td class="text-center">{{ number_format($record->total_qty, 0, ',', '.') }}</td>
                     <td class="text-right">Rp {{ number_format($record->total_subtotal, 0, ',', '.') }}</td>
                 </tr>
                 @endforeach
             </tbody>
             <tfoot>
                 <tr style="background-color: #e9ecef; font-weight: bold;">
-                    <td colspan="3" class="text-center">TOTAL</td>
-                    <td class="text-center">{{ number_format($records->sum('jumlah'), 0, ',', '.') }}</td>
-                    <td class="text-right">Rp {{ number_format($records->sum('total_subtotal'), 0, ',', '.') }}</td>
+                    <td colspan="4" class="text-center">TOTAL</td>
+                    <td class="text-center">{{ number_format($totalQty, 0, ',', '.') }}</td>
+                    <td class="text-right">Rp {{ number_format($totalSubtotal, 0, ',', '.') }}</td>
                 </tr>
             </tfoot>
         </table>

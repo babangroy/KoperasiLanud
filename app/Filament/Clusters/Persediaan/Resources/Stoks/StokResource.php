@@ -4,6 +4,7 @@ namespace App\Filament\Clusters\Persediaan\Resources\Stoks;
 
 use App\Filament\Clusters\Persediaan\PersediaanCluster;
 use App\Filament\Clusters\Persediaan\Resources\Stoks\Pages\ManageStoks;
+use App\Models\Barang;
 use App\Models\Stok;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -20,7 +21,7 @@ class StokResource extends Resource
 
     protected static ?string $modelLabel = 'Stok Per Barang';
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
     protected static string|UnitEnum|null $navigationGroup = 'Stok Barang';
 
@@ -54,12 +55,19 @@ class StokResource extends Resource
                             ->orWhere('merek', 'like', "%{$search}%");
                         });
                     })
-                    ->formatStateUsing(fn($record) => $record->barang->nama . ' | ' . $record->barang->merek),                    
+                    ->formatStateUsing(fn($record) => $record->barang->nama . ' | ' . $record->barang->merek)
+                    ->sortable(),                    
 
                 TextColumn::make('stok')
                     ->numeric()
                     ->sortable(),
             ])
+            ->defaultSort(function (Builder $query): Builder {
+                return $query->orderBy(
+                    Barang::select('nama')
+                        ->whereColumn('barangs.id', 'stoks.barang_id')
+                );
+            })
             ->filters([
                 //
             ]);

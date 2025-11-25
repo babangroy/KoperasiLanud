@@ -3,18 +3,19 @@
 namespace App\Filament\Resources\LaporanPerItems;
 
 use App\Filament\Resources\LaporanPerItems\Pages\ManageLaporanPerItems;
+use App\Models\Barang;
 use App\Models\PenjualanDetail;
 use BackedEnum;
 use Carbon\Carbon;
 use Filament\Forms\Components\DatePicker;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\Summarizers\Sum;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\Indicator;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 use UnitEnum;
 
 class LaporanPerItemResource extends Resource
@@ -36,19 +37,52 @@ class LaporanPerItemResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(function (Builder $query) {
+                return $query->select([
+                    'penjualan_details.barang_id',
+                    DB::raw('MIN(penjualan_details.id) as id'),
+                    DB::raw('SUM(penjualan_details.qty) as total_qty'),
+                    DB::raw('SUM(penjualan_details.subtotal) as total_subtotal')
+                ])
+                ->groupBy('penjualan_details.barang_id')
+                ->with('barang');
+            })       
             ->columns([
+                TextColumn::make('#')
+                    ->rowIndex()
+                    ->width(70)
+                    ->alignCenter(),
+
                 TextColumn::make('barang.nama')
-                    ->searchable()
-                    ->label('Nama Barang'),
+                    ->label('Nama Barang')
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->whereHas('barang', function ($q) use ($search) {
+                            $q->where('nama', 'like', "%{$search}%")
+                            ->orWhere('merek', 'like', "%{$search}%");
+                        });
+                    })
+                    ->sortable()
+                    ->formatStateUsing(function ($record) {
+                        return $record->barang->nama . ' | ' . $record->barang->merek;
+                    }),                   
 
-                TextColumn::make('qty')
-                    ->summarize(Sum::make()->label('')),
+                TextColumn::make('total_qty')
+                    ->label('Jumlah Terjual')
+                    ->sortable()
+                    ->alignCenter(),
 
-                TextColumn::make('subtotal')
-                    ->summarize(Sum::make()->prefix('Rp. ')->label('')),
+                TextColumn::make('total_subtotal')
+                    ->label('Total Penjualan')
+                    ->sortable()
+                    ->money('IDR'),
             ])
-            ->defaultGroup('barang.nama')
-            ->groupsOnly()
+            ->defaultKeySort(false)
+            ->defaultSort(function (Builder $query): Builder {
+                return $query->orderBy(
+                    Barang::select('nama')
+                        ->whereColumn('barangs.id', 'penjualan_details.barang_id')
+                );
+            })
             ->filters([
                 Filter::make('periode')
                     ->schema([

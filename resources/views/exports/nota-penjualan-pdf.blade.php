@@ -84,26 +84,34 @@
 
     @if($records->count() > 0)
         @php
+            // PERBAIKAN: Hitung total modal dengan join ke tabel hargas
             $totalModal = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
-                ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+                ->join('hargas as h', function($join) {
+                    $join->on('h.barang_id', '=', 'pd.barang_id')
+                         ->on('h.pembelian_detail_id', '=', 'pd.pembelian_detail_id');
+                })
                 ->whereIn('pd.penjualan_id', $records->pluck('id'))
-                ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
-                ->value('total_hpp') ?? 0;
+                ->selectRaw('SUM(h.modal * pd.qty) as total_modal')
+                ->value('total_modal') ?? 0;
 
             $totalTunai = $records->where('status_pembayaran', 'lunas')->sum('grand_total');
             $totalHutang = $records->where('status_pembayaran', 'hutang')->sum('grand_total');
             $totalPenjualan = $records->sum('grand_total');
             $totalLaba = $totalPenjualan - $totalModal;
 
+            // PERBAIKAN: Hitung modal per nota dengan join ke tabel hargas
             $hppPerNota = [];
             foreach($records as $record) {
-                $hpp = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
-                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+                $modal = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
+                    ->join('hargas as h', function($join) {
+                        $join->on('h.barang_id', '=', 'pd.barang_id')
+                             ->on('h.pembelian_detail_id', '=', 'pd.pembelian_detail_id');
+                    })
                     ->where('pd.penjualan_id', $record->id)
-                    ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
-                    ->value('total_hpp') ?? 0;
+                    ->selectRaw('SUM(h.modal * pd.qty) as total_modal')
+                    ->value('total_modal') ?? 0;
                 
-                $hppPerNota[$record->id] = $hpp;
+                $hppPerNota[$record->id] = $modal;
             }
         @endphp
 

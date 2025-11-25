@@ -9,6 +9,7 @@ use App\Models\PenjualanDetail;
 use Filament\Support\Colors\Color;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\StatsOverviewWidget\Stat;
+use Illuminate\Support\Facades\DB;
 
 class PenjualanWidget extends StatsOverviewWidget
 {
@@ -17,10 +18,18 @@ class PenjualanWidget extends StatsOverviewWidget
     {
         $penjualanHariIni = PenjualanDetail::whereDate('created_at', today())->sum('qty');
         $GrandHariIni = Penjualan::whereDate('created_at', today())->sum('grand_total');
-        $LabaHariIni = Penjualan::getLaba()
-            ->whereDate('a.created_at', today())
-            ->get()
-            ->sum('laba');
+
+        $totalModal = DB::table('penjualan_details as pd')
+            ->join('penjualans as p', 'pd.penjualan_id', '=', 'p.id')
+            ->join('hargas as h', function($join) {
+                $join->on('h.barang_id', '=', 'pd.barang_id')
+                    ->on('h.pembelian_detail_id', '=', 'pd.pembelian_detail_id');
+            })
+            ->whereDate('p.tanggal', today())
+            ->selectRaw('SUM(h.modal * pd.qty) as total_modal')
+            ->value('total_modal') ?? 0;    
+
+        $LabaHariIni = $GrandHariIni - $totalModal;
         
         return [
             Stat::make('Item',$penjualanHariIni)

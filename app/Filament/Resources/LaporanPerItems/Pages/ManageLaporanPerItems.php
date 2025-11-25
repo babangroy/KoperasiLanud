@@ -7,6 +7,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ManageRecords;
+use Illuminate\Support\Facades\DB;
 
 class ManageLaporanPerItems extends ManageRecords
 {
@@ -19,23 +20,20 @@ class ManageLaporanPerItems extends ManageRecords
                 ->label('Export PDF')
                 ->icon('heroicon-o-document-arrow-down')
                 ->action(function ($livewire) {
-                    $query = $this->getResource()::getEloquentQuery();
+                    // Ambil base query dengan filter yang aktif
+                    $baseQuery = $livewire->getFilteredTableQuery();
                     
-                    if (method_exists($livewire, 'getFilteredTableQuery')) {
-                        $query = $livewire->getFilteredTableQuery();
-                    }
-
-                    $records = $query->selectRaw('
-                            barangs.kode as kode_barang,
-                            barangs.nama as nama_barang,
-                            SUM(penjualan_details.qty) as jumlah,
-                            SUM(penjualan_details.subtotal) as total_subtotal
-                        ')
-                        ->join('barangs', 'penjualan_details.barang_id', '=', 'barangs.id')
-                        ->groupBy('barangs.id', 'barangs.kode', 'barangs.nama')
-                        ->orderBy('barangs.nama', 'asc')
+                    // Apply modifyQueryUsing manual
+                    $records = $baseQuery->select([
+                            'penjualan_details.barang_id',
+                            DB::raw('MIN(penjualan_details.id) as id'),
+                            DB::raw('SUM(penjualan_details.qty) as total_qty'),
+                            DB::raw('SUM(penjualan_details.subtotal) as total_subtotal')
+                        ])
+                        ->groupBy('penjualan_details.barang_id')
+                        ->with('barang')
                         ->get();
-
+                    
                     $periode = 'Semua Periode';
                     $filters = $livewire->tableFilters ?? [];
 
@@ -67,7 +65,7 @@ class ManageLaporanPerItems extends ManageRecords
 
                     return response()->streamDownload(
                         fn() => print($pdf->output()),
-                        'laporan-penjualan-' . date('Y-m-d-His') . '.pdf'
+                        'laporan-penjualan-per-barang-' . date('Y-m-d-His') . '.pdf'
                     );
                 }),
         ];
