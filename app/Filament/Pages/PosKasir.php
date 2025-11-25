@@ -14,6 +14,7 @@ use BackedEnum;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Actions;
@@ -65,6 +66,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                 ->schema([
                     // Pilih Anggota
                     Section::make('Informasi Anggota')
+                        ->icon(Heroicon::OutlinedUserCircle)  
                         ->schema([
                             Select::make('anggota_id')
                                 ->label('Pilih Anggota')
@@ -85,47 +87,75 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                         ])
                         ->columnSpan(2),
 
-                    // Pilih Barang
-                    Section::make('Pilih Barang')
-                        ->schema([
-                            Select::make('selected_barang_id')
-                                ->label('Pilih Barang')
-                                ->options(
-                                    Barang::where('stok', '>', 0)
-                                        ->orderBy('nama', 'asc')
-                                        ->get(['id','barcode', 'nama', 'stok'])
-                                        ->mapWithKeys(fn($barang) => [
-                                            $barang->id => "{$barang->barcode} | {$barang->nama} | Stok: {$barang->stok}"
-                                        ])
-                                        ->toArray()
-                                )
-                                ->searchable()
-                                ->preload()
-                                ->live()
-                                ->disabled(fn (callable $get) => empty($get('anggota_id')))
-                                ->afterStateUpdated(function ($state, callable $get, callable $set) {
-                                    if ($state) {
-                                        $this->tambahBarangKeCart($state, $get, $set);
-                                    }
-                                })
-                        ]) 
-                        ->columnSpan(2),
+                    // ================= PILIH BARANG =================
+                    Section::make('Pilih Barang') ->icon(Heroicon::OutlinedCube) ->schema([
+                        Select::make('selected_barang_id')
+                            ->label('Pilih Barang')
+                            ->options(function () {
+                                $subquery = DB::table('pembelian_details as pd')
+                                    ->select('pd.id')
+                                    ->join('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
+                                    ->where('pd.tersedia', '>', 0)
+                                    ->orderBy('p.tgl_pembelian', 'asc');
+
+                                return DB::table('pembelian_details as pd')
+                                    ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+                                    ->leftJoin('hargas as h', function($join){
+                                        $join->on('h.barang_id', '=', 'pd.barang_id')
+                                            ->on('h.pembelian_detail_id', '=', 'pd.id');
+                                    })
+                                    ->join('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
+                                    ->whereIn('pd.id', $subquery)
+                                    ->orderBy('p.tgl_pembelian', 'asc')
+                                    ->get(['pd.id as pembelian_detail_id', 'b.id as barang_id', 'b.barcode', 'b.nama', 'b.merek', 'pd.tersedia', 'h.harga'])
+                                    ->mapWithKeys(function($row){
+                                        $label = "{$row->barcode} | {$row->nama} - {$row->merek} | Stok: {$row->tersedia} | Harga: Rp ".number_format($row->harga,0,',','.');
+                                        return [$row->barang_id => $label];
+                                    })
+                                    ->toArray();
+                            })
+                            ->searchable()
+                            ->preload()
+                            ->live()
+                            ->disabled(fn (callable $get) => empty($get('anggota_id')))
+                            ->afterStateUpdated(function ($state, callable $get, callable $set) {
+                                if ($state) {
+                                    $this->tambahBarangKeCart($state, $get, $set);
+                                }
+                            }) 
+                    ])
+                    ->columnSpan(2),
                 ])
                 ->columns(4),
 
             // ================= BARIS TENGAH - DAFTAR KERANJANG (FULL WIDTH) =================
-            Section::make('Daftar Keranjang')
+            Section::make('Keranjang')
+                ->afterHeader([
+                    Action::make('hapus_semua')
+                        ->label('Kosongkan Keranjang')
+                        ->color('danger')
+                        ->icon('heroicon-o-trash')
+                        ->action(function (callable $get, callable $set) {
+                            $this->resetCart($set);
+                        })
+                        ->visible(fn (callable $get) => !empty($get('items'))),
+                ])   
+                ->icon(Heroicon::OutlinedShoppingBag)                             
                 ->schema([
                     Repeater::make('items')
-                        ->label('')
+                        ->hiddenLabel()
+                        ->table([
+                            TableColumn::make('Nama Barang'),
+                            TableColumn::make('Qty'),
+                            TableColumn::make('Harga'),
+                            TableColumn::make('Total'),
+                        ])
                         ->schema([
                             TextInput::make('nama_barang')
-                                ->label('Produk')
                                 ->readOnly()
                                 ->columnSpan(3),
 
                             TextInput::make('qty')
-                                ->label('Jumlah')
                                 ->numeric()
                                 ->default(1)
                                 ->minValue(1)
@@ -140,57 +170,29 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                                 ->disabled(fn (callable $get) => empty($get('../../anggota_id'))),
 
                             TextInput::make('harga_jual')
-                                ->label('Harga Satuan')
                                 ->numeric()
                                 ->prefix('Rp')
                                 ->readOnly()
                                 ->columnSpan(2),
 
                             TextInput::make('total')
-                                ->label('Total')
                                 ->numeric()
                                 ->prefix('Rp')
                                 ->readOnly()
                                 ->columnSpan(2),
-                            Actions::make([
-                                Action::make('hapus')
-                                    ->label('')
-                                    ->icon('heroicon-o-trash')
-                                    ->color('danger')
-                                    ->action(function ($component) {
-                                        $path = $component->getStatePath();
-                                        if (preg_match('/data\.items\.(\d+)/', $path, $matches)) {
-                                            $this->hapusItem((int)$matches[1]);
-                                        }
-                                    }),
-                            ])
-                            ->columnSpan(1),
                         ])
                         ->reorderable(false)
                         ->columns(9)
                         ->default([])
                         ->live()
                         ->afterStateUpdated(fn() => $this->updateGrandTotalManual())
-                        ->deletable(false)
                         ->addable(false),
                 ])
                 ->columnSpanFull(),
 
-            // Tombol Hapus Semua Item
-            Actions::make([
-                Action::make('hapus_semua')
-                    ->label('Hapus Semua Barang')
-                    ->color('danger')
-                    ->icon('heroicon-o-trash')
-                    ->action(function (callable $get, callable $set) {
-                        $this->resetCart($set);
-                    })
-                    ->visible(fn (callable $get) => !empty($get('items'))),
-            ])
-            ->alignEnd(),
-
             // ================= BARIS BAWAH - RINGKASAN PEMBAYARAN =================
            Section::make('Ringkasan Pembayaran')
+                ->icon(Heroicon::OutlinedCurrencyDollar)  
                 ->schema([
                     Grid::make(4)
                         ->schema([
@@ -245,7 +247,7 @@ class PosKasir extends Page implements Forms\Contracts\HasForms
                             'tunai' => 'Tunai',
                             'hutang' => 'Hutang'
                         ])
-                        ->default('tunai')
+                        ->native(false)
                         ->required()
                         ->live()
                         ->columnSpanFull()
@@ -339,7 +341,6 @@ public function hapusItem(int $index): void
  */
 public function updateQtyManual($state, callable $set, callable $get, string $path): void
 {
-    // Extract index dari path dengan regex lebih efisien
     if (!preg_match('/data\.items\.(\d+)\.qty/', $path, $matches)) {
         Log::error("Cannot extract index from path: {$path}");
         return;
@@ -348,44 +349,35 @@ public function updateQtyManual($state, callable $set, callable $get, string $pa
     $index = (int) $matches[1];
     $items = $this->data['items'] ?? [];
     
-    if (!isset($items[$index])) {
-        Log::error("Item index {$index} not found");
+    if (!isset($items[$index])) return;
+
+    $state = max(1, (int) $state);
+    $pembelianDetailId = $items[$index]['pembelian_detail_id'];
+
+    $stokBarang = DB::table('pembelian_details')
+        ->where('id', $pembelianDetailId)
+        ->value('tersedia');
+
+    if ($stokBarang === null) {
+        Notification::make()->title('Barang tidak ditemukan')->danger()->send();
         return;
     }
 
-    // Validasi input
-    $state = max(1, (int) $state);
-    $barangId = $items[$index]['barang_id'];
-    
-    // Validasi stok dengan query lebih efisien
-    $stokBarang = Barang::where('id', $barangId)->value('stok');
-    
-    if ($stokBarang === null) {
-        Notification::make()
-            ->title('Barang tidak ditemukan')
-            ->danger()
-            ->send();
-        return;
-    }
-    
     if ($state > $stokBarang) {
-        $namaBarang = $items[$index]['nama_barang'];
         Notification::make()
             ->title('Stok tidak mencukupi')
-            ->body("Stok {$namaBarang} hanya {$stokBarang}")
+            ->body("Stok {$items[$index]['nama_barang']} hanya {$stokBarang}")
             ->danger()
             ->send();
         return;
     }
 
-    // Update item data
-    $hargaJual = $items[$index]['harga_jual'];
     $items[$index]['qty'] = $state;
-    $items[$index]['total'] = $state * $hargaJual;
-    
+    $items[$index]['total'] = $state * $items[$index]['harga_jual'];
     $this->data['items'] = $items;
     $this->updateGrandTotalManual();
 }
+
 
 /**
  * Reset cart dengan optimasi
@@ -410,22 +402,24 @@ public function resetCart(): void
  */
 private function tambahBarangKeCart($barangId, callable $get, callable $set): void
 {
-    // Preload barang data dengan select spesifik
-    $barang = Barang::select(['id', 'nama', 'stok', 'harga_jual'])
-        ->find($barangId);
-        
-    if (!$barang) {
-        Notification::make()
-            ->title('Barang tidak ditemukan')
-            ->danger()
-            ->send();
-        return;
-    }
+    // Ambil batch barang FIFO
+    $pembelianDetail = DB::table('pembelian_details as pd')
+        ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
+        ->leftJoin('hargas as h', function($join){
+            $join->on('h.barang_id', '=', 'pd.barang_id')
+                 ->on('h.pembelian_detail_id', '=', 'pd.id');
+        })
+        ->join('pembelians as p', 'p.id', '=', 'pd.pembelian_id')
+        ->where('pd.barang_id', $barangId)
+        ->where('pd.tersedia', '>', 0)
+        ->orderBy('p.tgl_pembelian', 'asc')
+        ->select('pd.id as pembelian_detail_id','b.id as barang_id','b.nama','b.merek','pd.tersedia','h.harga')
+        ->first();
 
-    if ($barang->stok <= 0) {
+    if (!$pembelianDetail) {
         Notification::make()
             ->title('Stok habis')
-            ->body("Stok {$barang->nama} sudah habis")
+            ->body('Barang sudah tidak tersedia')
             ->danger()
             ->send();
         return;
@@ -434,13 +428,15 @@ private function tambahBarangKeCart($barangId, callable $get, callable $set): vo
     $items = $get('items') ?? [];
     $existingIndex = $this->cariBarangDiCart($barangId, $items);
 
+    $stokTersedia = $pembelianDetail->tersedia;
+
     if ($existingIndex !== false) {
         $newQty = $items[$existingIndex]['qty'] + 1;
-        
-        if ($newQty > $barang->stok) {
+
+        if ($newQty > $stokTersedia) {
             Notification::make()
                 ->title('Stok tidak mencukupi')
-                ->body("Stok {$barang->nama} hanya {$barang->stok}, tidak cukup untuk {$newQty}")
+                ->body("Stok {$pembelianDetail->nama} hanya {$stokTersedia}")
                 ->danger()
                 ->send();
             return;
@@ -448,13 +444,15 @@ private function tambahBarangKeCart($barangId, callable $get, callable $set): vo
 
         $items[$existingIndex]['qty'] = $newQty;
         $items[$existingIndex]['total'] = $newQty * $items[$existingIndex]['harga_jual'];
+        $items[$existingIndex]['pembelian_detail_id'] = $pembelianDetail->pembelian_detail_id; // simpan ref batch
     } else {
         $items[] = [
-            'barang_id' => $barang->id,
-            'nama_barang' => $barang->nama,
+            'barang_id' => $pembelianDetail->barang_id,
+            'nama_barang' => $pembelianDetail->nama.' - '.$pembelianDetail->merek,
             'qty' => 1,
-            'harga_jual' => $barang->harga_jual,
-            'total' => $barang->harga_jual,
+            'harga_jual' => $pembelianDetail->harga,
+            'total' => $pembelianDetail->harga,
+            'pembelian_detail_id' => $pembelianDetail->pembelian_detail_id, // simpan ref batch
         ];
     }
 
@@ -462,6 +460,7 @@ private function tambahBarangKeCart($barangId, callable $get, callable $set): vo
     $set('selected_barang_id', null);
     $this->updateGrandTotalManual();
 }
+
 
 /**
  * Cari barang di cart dengan optimasi
@@ -613,25 +612,22 @@ public function simpanTransaksi(): void
 
     // Simpan transaksi dengan bulk operations
     $penjualan = null;
-    DB::transaction(function () use ($data, $items, $grandTotal, $barangs, $metodePembayaran, &$penjualan) {
-        // Create penjualan - TAMBAH METODE_PEMBAYARAN DAN STATUS_PEMBAYARAN
-        $penjualan = Penjualan::create([
-            'nomor_nota' => Penjualan::generateNomorNota(),
-            'anggota_id' => $data['anggota_id'],
-            'tanggal' => now(),
-            'total' => $data['subtotal'] ?? 0, 
-            'diskon' => $data['diskon'] ?? 0,
-            'ppn' => $data['ppn'] ?? 0,
-            'grand_total' => $grandTotal,
-            'metode_pembayaran' => $metodePembayaran, // INSERT METODE PEMBAYARAN
-            'status_pembayaran' => $metodePembayaran === 'tunai' ? 'lunas' : 'hutang', // INSERT STATUS PEMBAYARAN
-            'user_id' => Auth::id(),
-        ]);
+        DB::transaction(function () use ($data, $items, $grandTotal, &$penjualan) {
+            $penjualan = Penjualan::create([
+                'nomor_nota' => Penjualan::generateNomorNota(),
+                'anggota_id' => $data['anggota_id'],
+                'tanggal' => now(),
+                'total' => $data['subtotal'] ?? 0, 
+                'diskon' => $data['diskon'] ?? 0,
+                'ppn' => $data['ppn'] ?? 0,
+                'grand_total' => $grandTotal,
+                'metode_pembayaran' => $data['metode_pembayaran'],
+                'status_pembayaran' => $data['metode_pembayaran'] === 'tunai' ? 'lunas' : 'hutang',
+                'user_id' => Auth::id(),
+            ]);
 
-        // Bulk insert penjualan details
-        $penjualanDetails = [];
-        foreach ($items as $item) {
-            if (isset($item['barang_id'], $item['qty'], $item['harga_jual'], $item['total'])) {
+            $penjualanDetails = [];
+            foreach ($items as $item) {
                 $penjualanDetails[] = [
                     'penjualan_id' => $penjualan->id,
                     'barang_id' => $item['barang_id'],
@@ -641,20 +637,14 @@ public function simpanTransaksi(): void
                     'created_at' => now(),
                     'updated_at' => now(),
                 ];
-            }
-        }
-        
-        if (!empty($penjualanDetails)) {
-            PenjualanDetail::insert($penjualanDetails);
-        }
 
-        // Bulk update stok barang
-        foreach ($items as $item) {
-            if (isset($item['barang_id'], $item['qty'])) {
-                Barang::where('id', $item['barang_id'])
-                    ->decrement('stok', $item['qty']);
+                // Update stok pembelian_detail
+                DB::table('pembelian_details')
+                    ->where('id', $item['pembelian_detail_id'])
+                    ->decrement('tersedia', $item['qty']);
             }
-        }
+
+            PenjualanDetail::insert($penjualanDetails);
     });
 
     // Simpan data untuk print

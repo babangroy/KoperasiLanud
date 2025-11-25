@@ -2,10 +2,13 @@
 
 namespace App\Filament\Resources\Kategoris\Tables;
 
+use App\Models\Kategori;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Notifications\Notification;
+use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -32,11 +35,22 @@ class KategorisTable
             ->recordUrl(null)
             ->recordActions([
                 EditAction::make()
-                    ->modalHeading('Edit Satuan')
-                    ->modalSubheading('Ubah data satuan di sini')
-                    ->modalButton('Simpan')
                     ->modalWidth('md'),
-                DeleteAction::make(),
+
+                DeleteAction::make()
+                    ->before(function (Kategori $record, DeleteAction $action) {
+                        if ($record->barangs()->exists()) {
+                            Notification::make()
+                                ->danger()
+                                ->title('Gagal')
+                                ->body('Masih ada barang yang menggunakan jenis ' . $record->nama)
+                                ->color(Color::Red)
+                                ->send();
+
+                            $action->cancel();
+                            return;
+                        }
+                    }),                    
             ]);
     }
 }

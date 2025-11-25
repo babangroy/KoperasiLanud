@@ -9,8 +9,10 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
+use Filament\Support\Colors\Color;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -82,7 +84,20 @@ class SupplierResource extends Resource
             ->recordActions([
                 EditAction::make()
                     ->modalWidth('md'),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->before(function (Supplier $record, DeleteAction $action) {
+                        if ($record->pembelians()->exists()) {
+                            Notification::make()
+                                ->danger()
+                                ->title('Gagal')
+                                ->body('Supplier '.$record->nama.' sudah digunakan di pembelian')
+                                ->color(Color::Red)
+                                ->send();
+
+                            $action->cancel();
+                            return;
+                        }
+                    }),                 
             ]);
     }
 

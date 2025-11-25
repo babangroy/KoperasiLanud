@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\LaporanPerNotas;
 
 use App\Filament\Resources\LaporanPerNotas\Pages\ManageLaporanPerNotas;
-use App\Filament\Resources\LaporanPerNotas\Widgets\CustomerOverview;
 use App\Models\Penjualan;
 use BackedEnum;
 use Filament\Tables\Filters\Filter;
@@ -19,13 +18,11 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\SelectColumn;
 use Filament\Tables\Columns\Summarizers\Sum;
-use Filament\Tables\Columns\Summarizers\Summarizer;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Indicator;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
 use UnitEnum;
 
 class LaporanPerNotaResource extends Resource

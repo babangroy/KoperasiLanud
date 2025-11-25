@@ -3,9 +3,11 @@
 namespace App\Filament\Resources\Pembelians\Pages;
 
 use App\Filament\Resources\Pembelians\PembelianResource;
+use App\Models\Harga;
 use App\Models\Pembelian;
 use App\Models\PembelianDetail;
 use App\Models\PergerakanStok;
+use App\Models\Stok;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
@@ -47,11 +49,21 @@ class CreatePembelian extends CreateRecord
                     'barang_id' => $detail['barang_id'],
                     'exp_date' => $detail['exp_date'],
                     'jumlah' => $detail['jumlah'],
+                    'tersedia' => $detail['jumlah'],
                     'harga' => $detail['harga'],
                     'subtotal' => $subtotal,
                     'diskon' => $diskperitem,
                     'ppn' => $ppnperitem,
                     'total_akhir' => $totalAkhir
+                ]);
+
+                //Simpan Ke Harga
+                $modal = $totalAkhir / $detail['jumlah'];
+                Harga::create([
+                'barang_id' => $detail['barang_id'],
+                'pembelian_detail_id' => $pembelianDetail->id,
+                'modal' => $modal,
+                'harga' => 0,
                 ]);
 
                 $lastHistori = PergerakanStok::where('barang_id', $detail['barang_id'])
@@ -71,6 +83,20 @@ class CreatePembelian extends CreateRecord
                     'perubahan' => $jlhperubahan,
                     'sesudah' => $jlhsesudah,
                 ]);
+
+                //Simpan Stok
+                $stok = Stok::where('barang_id', $detail['barang_id'])->first();
+                
+                if ($stok) {
+                    $stok->update([
+                        'stok' => $stok->stok + $detail['jumlah']
+                    ]);
+                } else {
+                    Stok::create([
+                        'barang_id' => $detail['barang_id'],
+                        'stok' => $detail['jumlah']
+                    ]);
+                }
             }
             return $pembelian;
         });

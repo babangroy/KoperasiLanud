@@ -24,50 +24,40 @@ class ManageLaporanPerNotas extends ManageRecords
                 ->label('Export PDF')
                 ->icon('heroicon-o-document-arrow-down')
                 ->action(function ($livewire) {
-                    $query = $this->getResource()::getEloquentQuery();
 
-                    if (method_exists($livewire, 'getFilteredTableQuery')) {
-                        $query = $livewire->getFilteredTableQuery();
-                    }
+                    $query = method_exists($livewire, 'getFilteredTableQuery')
+                        ? $livewire->getFilteredTableQuery()
+                        : $this->getResource()::getEloquentQuery();
 
-                    $records = $query->get();
-                    $periode = 'Semua Periode';
-                    $statusLabel = 'Semua Status';
-                    
                     $filters = $livewire->tableFilters ?? [];
 
-                    // Filter Periode
+                    $periode = 'Semua Periode';
                     $dari = $filters['periode']['dari_tanggal'] ?? null;
                     $sampai = $filters['periode']['sampai_tanggal'] ?? null;
 
                     if ($dari && $sampai) {
-                        $periode = Carbon::parse($dari)
-                            ->locale('id')
-                            ->translatedFormat('j M Y')
-                            . ' - ' .
-                            Carbon::parse($sampai)
-                            ->locale('id')
-                            ->translatedFormat('j M Y');
-                    } elseif ($dari && !$sampai) {
-                        $periode = 'Mulai ' . Carbon::parse($dari)
-                            ->locale('id')
-                            ->translatedFormat('j M Y');
-                    } elseif (!$dari && $sampai) {
-                        $periode = 'Sampai ' . Carbon::parse($sampai)
-                            ->locale('id')
-                            ->translatedFormat('j M Y');
+                        $periode = Carbon::parse($dari)->locale('id')->translatedFormat('j M Y')
+                            .' - '.
+                            Carbon::parse($sampai)->locale('id')->translatedFormat('j M Y');
+                    } elseif ($dari) {
+                        $periode = 'Mulai '.Carbon::parse($dari)->locale('id')->translatedFormat('j M Y');
+                    } elseif ($sampai) {
+                        $periode = 'Sampai '.Carbon::parse($sampai)->locale('id')->translatedFormat('j M Y');
                     }
 
-                    // Filter Status Pembayaran
-                    $statusPembayaran = $filters['status_pembayaran'] ?? null;
-                    
+                    $statusPembayaran = $filters['status_pembayaran']['value'] ?? null;
+
+                    $statusLabel = match ($statusPembayaran) {
+                        'lunas' => 'Lunas',
+                        'hutang' => 'Hutang',
+                        default => 'Semua',
+                    };
+
                     if ($statusPembayaran) {
-                        $statusLabel = match($statusPembayaran) {
-                            'lunas' => 'Lunas',
-                            'hutang' => 'Hutang',
-                            default => 'Semua Status'
-                        };
+                        $query->where('status_pembayaran', $statusPembayaran);
                     }
+
+                    $records = $query->get();
 
                     $pdf = Pdf::loadView('exports.nota-penjualan-pdf', [
                         'records' => $records,
@@ -76,10 +66,11 @@ class ManageLaporanPerNotas extends ManageRecords
                     ])->setPaper('a4', 'landscape');
 
                     return response()->streamDownload(
-                        fn() => print($pdf->output()),
+                        fn () => print($pdf->output()),
                         'laporan-penjualan-' . date('Y-m-d-His') . '.pdf'
                     );
                 }),
+                            
         ];
     }
 

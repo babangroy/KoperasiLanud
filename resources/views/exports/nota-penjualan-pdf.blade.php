@@ -84,20 +84,17 @@
 
     @if($records->count() > 0)
         @php
-            // Hitung HPP total menggunakan query SQL
             $totalModal = Illuminate\Support\Facades\DB::table('penjualan_details as pd')
                 ->join('barangs as b', 'b.id', '=', 'pd.barang_id')
                 ->whereIn('pd.penjualan_id', $records->pluck('id'))
                 ->selectRaw('SUM(b.harga_beli * pd.qty) as total_hpp')
                 ->value('total_hpp') ?? 0;
 
-            // Hitung total tunai dan hutang
             $totalTunai = $records->where('status_pembayaran', 'lunas')->sum('grand_total');
             $totalHutang = $records->where('status_pembayaran', 'hutang')->sum('grand_total');
             $totalPenjualan = $records->sum('grand_total');
             $totalLaba = $totalPenjualan - $totalModal;
 
-            // Hitung HPP per nota
             $hppPerNota = [];
             foreach($records as $record) {
                 $hpp = Illuminate\Support\Facades\DB::table('penjualan_details as pd')

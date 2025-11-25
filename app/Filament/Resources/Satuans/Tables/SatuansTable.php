@@ -2,10 +2,13 @@
 
 namespace App\Filament\Resources\Satuans\Tables;
 
+use App\Models\Satuan;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Notifications\Notification;
+use Filament\Support\Colors\Color;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -30,12 +33,23 @@ class SatuansTable
             ])
             ->recordUrl(null)
             ->recordActions([
-                EditAction::make()
-                    ->modalHeading('Edit Satuan')
-                    ->modalSubheading('Ubah data satuan di sini')
-                    ->modalButton('Simpan')
-                    ->modalWidth('md'), // <-- custom ukuran modal
-                DeleteAction::make(),
+                    EditAction::make()
+                        ->modalWidth('md'),
+
+                DeleteAction::make()
+                    ->before(function (Satuan $record, DeleteAction $action) {
+                        if ($record->barangs()->exists()) {
+                            Notification::make()
+                                ->danger()
+                                ->title('Gagal')
+                                ->body('Masih ada barang yang menggunakan satuan ' . $record->nama)
+                                ->color(Color::Red)
+                                ->send();
+
+                            $action->cancel();
+                            return;
+                        }
+                    }),                 
             ]);
     }
 }

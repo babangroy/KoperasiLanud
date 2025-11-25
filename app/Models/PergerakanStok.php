@@ -20,6 +20,6 @@ class PergerakanStok extends Model
 
     public function detail()
     {
-        return $this->belongsTo(PembelianDetail::class);
+        return $this->belongsTo(PembelianDetail::class, 'pembelian_detail_id');
     }
 }

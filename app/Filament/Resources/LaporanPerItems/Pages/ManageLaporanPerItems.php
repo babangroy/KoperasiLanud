@@ -6,7 +6,6 @@ use App\Filament\Resources\LaporanPerItems\LaporanPerItemResource;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Filament\Actions\Action;
-use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ManageRecords;
 
 class ManageLaporanPerItems extends ManageRecords
@@ -16,7 +15,6 @@ class ManageLaporanPerItems extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [
-            // CreateAction::make(),
             Action::make('exportPdf')
                 ->label('Export PDF')
                 ->icon('heroicon-o-document-arrow-down')

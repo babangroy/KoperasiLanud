@@ -37,31 +37,10 @@ class BarangsTable
                 TextColumn::make('merek')
                     ->searchable(),
 
-                TextColumn::make('harga_beli')
-                    ->prefix('Rp. ')
-                    ->numeric(),
-
-                TextColumn::make('harga_jual')
-                    ->prefix('Rp. ')    
-                    ->numeric(),
-
                 TextColumn::make('satuan.nama')
                     ->label('Satuan')
                     ->sortable()
                     ->searchable(),
-                    
-                TextColumn::make('stok')
-                    ->badge()
-                    ->color(function ($state) {
-                        if ($state == 0) {
-                            return 'danger';
-                        } elseif ($state >= 1 && $state <= 15) {
-                            return 'warning';
-                        } else {
-                            return 'success';
-                        }
-                    })
-                    ->sortable(),
             ])
             ->filters([
                 //

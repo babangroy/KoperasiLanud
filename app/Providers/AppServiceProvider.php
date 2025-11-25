@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use Carbon\Carbon;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -28,8 +29,6 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        Carbon::setLocale('id');
-
         TextInput::configureUsing(function (TextInput $component) {
             $component->autocomplete(false);
         });
@@ -38,7 +37,13 @@ class AppServiceProvider extends ServiceProvider
             $table
                 ->defaultPaginationPageOption(25)
                 ->recordActionsColumnLabel('Aksi')
-                ->recordActionsAlignment('end'); 
+                ->recordActionsAlignment('end')
+                ->filtersTriggerAction(
+                    fn (Action $action) => $action
+                        ->button()
+                        ->label('Filter')
+                        ->color('success')
+                );                
         });
 
         CreateAction::configureUsing(function (CreateAction $action) {
